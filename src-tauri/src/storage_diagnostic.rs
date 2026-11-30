@@ -551,9 +551,10 @@ pub(crate) fn evaluate(report: &mut StorageReport) {
                         reasons.push(format!("SMART NVMe sinalizou aviso crítico (0x{warning:02X}); verificar temperatura, reserva ou condição do controlador."));
                     }
                 }
-                if let (Some(spare), Some(limit)) =
-                    (health.available_spare_percent, health.available_spare_threshold_percent)
-                {
+                if let (Some(spare), Some(limit)) = (
+                    health.available_spare_percent,
+                    health.available_spare_threshold_percent,
+                ) {
                     native_data_present = true;
                     if spare <= limit {
                         recommendation = recommendation.worst(Recommendation::Revisar);
@@ -567,13 +568,17 @@ pub(crate) fn evaluate(report: &mut StorageReport) {
                         reasons.push(format!("Indicador de desgaste NVMe atingiu {used}% da vida útil estimada; avaliar substituição preventiva."));
                     }
                 }
-                if let Some(errors) = health.media_and_data_integrity_errors.as_deref()
+                if let Some(errors) = health
+                    .media_and_data_integrity_errors
+                    .as_deref()
                     .and_then(|value| value.parse::<u128>().ok())
                 {
                     native_data_present = true;
                     if errors > 0 {
                         recommendation = recommendation.worst(Recommendation::Revisar);
-                        reasons.push(format!("SMART NVMe registra {errors} erros de mídia e integridade de dados."));
+                        reasons.push(format!(
+                            "SMART NVMe registra {errors} erros de mídia e integridade de dados."
+                        ));
                     }
                 }
                 native_data_present |= health.temperature_c.is_some()
@@ -592,7 +597,9 @@ pub(crate) fn evaluate(report: &mut StorageReport) {
                 }
             } else {
                 smart_core_complete = false;
-                reasons.push("SMART NVMe nativo indisponível; não foram presumidos contadores ATA.".into());
+                reasons.push(
+                    "SMART NVMe nativo indisponível; não foram presumidos contadores ATA.".into(),
+                );
             }
         } else {
             for (label, count) in [
