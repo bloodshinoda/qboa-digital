@@ -2222,9 +2222,6 @@ function renderStorageReport(report, append = false) {
   const lifeAttribute = isSsd ? smartAttribute(231, 202) : null;
   const wearoutAttribute = isSsd ? smartAttribute(233) : null;
   const spareAttribute = isSsd ? smartAttribute(170, 232) : null;
-  const powerHoursMetric = smartMetrics.find((metric) =>
-    String(metric.name || "").toLowerCase() === "poweronhours" && metric.value !== null && metric.value !== undefined);
-  const powerHoursAttribute = smartAttribute(9);
   const ssdPriorityCards = [];
 
   // IDs 231/202 são indicadores de vida restante em implementações que os
