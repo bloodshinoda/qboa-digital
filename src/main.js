@@ -2231,7 +2231,7 @@ function renderStorageReport(report, append = false) {
   if (lifeAttribute && Number.isFinite(Number(lifeAttribute.current)) &&
       Number(lifeAttribute.current) >= 0 && Number(lifeAttribute.current) <= 100) {
     ssdPriorityCards.push([
-      "Vida útil restante · ID " + lifeAttribute.id,
+      "Vida útil restante",
       smartValue(lifeAttribute.current, "%"),
       "neutral"
     ]);
@@ -2240,14 +2240,14 @@ function renderStorageReport(report, append = false) {
   // bruto sem presumir que sejam percentuais universais.
   if (wearoutAttribute) {
     ssdPriorityCards.push([
-      "Indicador de desgaste · ID 233",
+      "Indicador de desgaste",
       "Normalizado " + smartValue(wearoutAttribute.current) + " · bruto " + smartValue(wearoutAttribute.raw_value),
       "neutral"
     ]);
   }
   if (spareAttribute) {
     ssdPriorityCards.push([
-      "Reserva disponível · ID " + spareAttribute.id,
+      "Reserva disponível",
       "Normalizado " + smartValue(spareAttribute.current) + " · bruto " + smartValue(spareAttribute.raw_value),
       "neutral"
     ]);
