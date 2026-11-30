@@ -849,9 +849,13 @@ mod tests {
             },
             "attributes": [],
             "reliability_metrics": []
-        })).expect("native NVMe SMART data must deserialize");
+        }))
+        .expect("native NVMe SMART data must deserialize");
 
-        let health = smart.nvme_health.as_ref().expect("NVMe health log must be retained");
+        let health = smart
+            .nvme_health
+            .as_ref()
+            .expect("NVMe health log must be retained");
         assert_eq!(health.critical_warning, Some(4));
         assert_eq!(health.available_spare_percent, Some(95));
         assert_eq!(health.percentage_used, Some(23));
@@ -875,7 +879,8 @@ mod tests {
             "reallocated": 0,
             "pending": 0,
             "uncorrectable": 0
-        })).expect("legacy SATA/HDD SMART report must remain compatible");
+        }))
+        .expect("legacy SATA/HDD SMART report must remain compatible");
         assert!(smart.nvme_health.is_none());
     }
 
