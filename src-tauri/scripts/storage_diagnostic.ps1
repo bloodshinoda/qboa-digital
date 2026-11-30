@@ -469,6 +469,28 @@ function Get-SmartSectorAttributeStatus($Attribute, [string]$DataStatus, [string
     return 'attribute_not_reported'
 }
 
+function Test-SmartReliabilityUsable($Metrics) {
+    foreach ($metric in @($Metrics)) {
+        if ($null -eq $metric -or $null -eq $metric.value) { continue }
+        $numericValue = 0.0
+        if (-not [double]::TryParse([string]$metric.value, [ref]$numericValue)) { continue }
+        if ($numericValue -le 0) { continue }
+        switch ([string]$metric.name) {
+            { $_ -in @('Temperature','TemperatureMax') } {
+                if ($numericValue -lt 150) { return $true }
+            }
+            'Wear' {
+                if ($numericValue -le 100) { return $true }
+            }
+            { $_ -in @('ReadErrorsTotal','ReadErrorsUncorrected','WriteErrorsTotal','WriteErrorsUncorrected',
+                'PowerOnHours','StartStopCycleCount','LoadUnloadCycleCount') } {
+                return $true
+            }
+        }
+    }
+    return $false
+}
+
 function Get-SmartSnapshot([int]$diskNumber) {
     $disk = Get-CimInstance Win32_DiskDrive -Filter ("Index = " + $diskNumber) -ErrorAction Stop
     $diskInfo = Get-Disk -Number $diskNumber -ErrorAction SilentlyContinue
@@ -652,7 +674,8 @@ function Get-SmartSnapshot([int]$diskNumber) {
         pending = Get-SmartSectorAttributeStatus -Attribute $attr197 -DataStatus $dataStatus -ParseStatus $parseStatus
         uncorrectable = Get-SmartSectorAttributeStatus -Attribute $attr198 -DataStatus $dataStatus -ParseStatus $parseStatus
     }
-    $usable = ($attributes.Count -gt 0 -or $reliability.Count -gt 0 -or $null -ne $predictedFailure -or $null -ne $nvmeHealth)
+    $reliabilityUsable = Test-SmartReliabilityUsable -Metrics $reliability
+    $usable = ($attributes.Count -gt 0 -or $reliabilityUsable -or $null -ne $predictedFailure -or $null -ne $nvmeHealth)
     return [pscustomobject]@{
         usable = [bool]$usable
         source = (($sources | Select-Object -Unique) -join ', ')
@@ -763,6 +786,19 @@ if ($mode -eq 'selftest') {
             throw ('Autoteste SMART falhou: esperado ' + $case.expected + ', recebido ' + $actualStatus + '.')
         }
     }
+    $emptyReliability = @(
+        [pscustomobject]@{ name = 'Temperature'; value = '0' },
+        [pscustomobject]@{ name = 'TemperatureMax'; value = '0' },
+        [pscustomobject]@{ name = 'Wear'; value = '0' }
+    )
+    if (Test-SmartReliabilityUsable -Metrics $emptyReliability) {
+        throw 'Autoteste SMART falhou: propriedades genéricas zeradas não devem tornar a saúde utilizável.'
+    }
+    $validReliability = @([pscustomobject]@{ name = 'Temperature'; value = '29' })
+    if (-not (Test-SmartReliabilityUsable -Metrics $validReliability)) {
+        throw 'Autoteste SMART falhou: temperatura válida deveria tornar os dados de confiabilidade utilizáveis.'
+    }
+
     $nvmeFixture = New-Object byte[] 512
     $nvmeFixture[0] = 4
     [Array]::Copy([BitConverter]::GetBytes([UInt16]303), 0, $nvmeFixture, 1, 2)
