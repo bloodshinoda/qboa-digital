@@ -482,8 +482,8 @@ pub(crate) fn evaluate(report: &mut StorageReport) {
                 let read_bad = read < good;
                 let write_bad = write < good;
                 if read_bad && write_bad && read < replace_floor && write < replace_floor {
-                    recommendation = Recommendation::Trocar;
-                    reasons.push("Leitura e escrita sequenciais grandes ficaram abaixo do piso de troca da classe.".into());
+                    recommendation = Recommendation::Revisar;
+                    reasons.push("Leitura e escrita sequenciais grandes ficaram muito abaixo da faixa da classe; desempenho isolado não comprova falha física.".into());
                 } else if read_bad || write_bad {
                     recommendation = Recommendation::Revisar;
                     reasons.push(format!("Desempenho sequencial divergente ou abaixo da faixa da classe (leitura: {read:.1} MB/s; escrita: {write:.1} MB/s)."));
@@ -538,6 +538,63 @@ pub(crate) fn evaluate(report: &mut StorageReport) {
             recommendation = recommendation.worst(Recommendation::Trocar);
             reasons.push("O provedor SMART sinalizou previsão de falha do dispositivo.".into());
         }
+        if report.class == DiskClass::Nvme {
+            if let Some(health) = report.smart.nvme_health.as_ref() {
+                let mut native_data_present = false;
+                if let Some(warning) = health.critical_warning {
+                    native_data_present = true;
+                    if warning & 0x0c != 0 {
+                        recommendation = recommendation.worst(Recommendation::Trocar);
+                        reasons.push("SMART NVMe sinalizou degradação de confiabilidade ou mídia em somente leitura.".into());
+                    } else if warning != 0 {
+                        recommendation = recommendation.worst(Recommendation::Revisar);
+                        reasons.push(format!("SMART NVMe sinalizou aviso crítico (0x{warning:02X}); verificar temperatura, reserva ou condição do controlador."));
+                    }
+                }
+                if let (Some(spare), Some(limit)) =
+                    (health.available_spare_percent, health.available_spare_threshold_percent)
+                {
+                    native_data_present = true;
+                    if spare <= limit {
+                        recommendation = recommendation.worst(Recommendation::Revisar);
+                        reasons.push(format!("Reserva disponível NVMe ({spare}%) atingiu ou ficou abaixo do limite informado ({limit}%)."));
+                    }
+                }
+                if let Some(used) = health.percentage_used {
+                    native_data_present = true;
+                    if used >= 100 {
+                        recommendation = recommendation.worst(Recommendation::Revisar);
+                        reasons.push(format!("Indicador de desgaste NVMe atingiu {used}% da vida útil estimada; avaliar substituição preventiva."));
+                    }
+                }
+                if let Some(errors) = health.media_and_data_integrity_errors.as_deref()
+                    .and_then(|value| value.parse::<u128>().ok())
+                {
+                    native_data_present = true;
+                    if errors > 0 {
+                        recommendation = recommendation.worst(Recommendation::Revisar);
+                        reasons.push(format!("SMART NVMe registra {errors} erros de mídia e integridade de dados."));
+                    }
+                }
+                native_data_present |= health.temperature_c.is_some()
+                    || health.data_units_read.is_some()
+                    || health.data_units_written.is_some()
+                    || health.host_read_commands.is_some()
+                    || health.host_write_commands.is_some()
+                    || health.controller_busy_minutes.is_some()
+                    || health.power_cycles.is_some()
+                    || health.power_on_hours.is_some()
+                    || health.unsafe_shutdowns.is_some()
+                    || health.error_information_log_entries.is_some();
+                if !native_data_present {
+                    smart_core_complete = false;
+                    reasons.push("Log SMART/Health NVMe disponível, mas sem campos interpretáveis para avaliar a saúde.".into());
+                }
+            } else {
+                smart_core_complete = false;
+                reasons.push("SMART NVMe nativo indisponível; não foram presumidos contadores ATA.".into());
+            }
+        } else {
         for (label, count) in [
             ("realocados", report.smart.reallocated),
             ("pendentes", report.smart.pending),
@@ -582,6 +639,7 @@ pub(crate) fn evaluate(report: &mut StorageReport) {
         }
         if report.smart.temperature_c.is_none() {
             reasons.push("Temperatura SMART indisponível; não foi presumida como zero.".into());
+        }
         }
         if recommendation == Recommendation::Ok && !smart_core_complete {
             recommendation = Recommendation::Inconclusivo;
@@ -663,6 +721,66 @@ mod tests {
             Recommendation::Inconclusivo
         );
     }
+    #[test]
+    fn two_very_slow_sequences_without_smart_failure_only_request_review() {
+        let report = sample(DiskClass::SataSsd, Some(87.02), Some(4.67));
+        assert_eq!(report.recommendation, Recommendation::Revisar);
+        assert!(!report.reasons.iter().any(|reason| reason.contains("piso de troca")));
+    }
+
+    #[test]
+    fn nvme_native_reliability_warning_recommends_replacement() {
+        let mut report = sample(DiskClass::Nvme, Some(3000.0), Some(3000.0));
+        report.smart.nvme_health = Some(NvmeSmartHealth {
+            critical_warning: Some(0x04),
+            ..NvmeSmartHealth::default()
+        });
+        evaluate(&mut report);
+        assert_eq!(report.recommendation, Recommendation::Trocar);
+    }
+
+    #[test]
+    fn nvme_native_media_errors_request_review_not_automatic_replacement() {
+        let mut report = sample(DiskClass::Nvme, Some(3000.0), Some(3000.0));
+        report.smart.nvme_health = Some(NvmeSmartHealth {
+            critical_warning: Some(0),
+            available_spare_percent: Some(95),
+            available_spare_threshold_percent: Some(10),
+            percentage_used: Some(23),
+            media_and_data_integrity_errors: Some("2".into()),
+            ..NvmeSmartHealth::default()
+        });
+        evaluate(&mut report);
+        assert_eq!(report.recommendation, Recommendation::Revisar);
+    }
+
+    #[test]
+    fn nvme_native_endurance_at_one_hundred_percent_requests_review() {
+        let mut report = sample(DiskClass::Nvme, Some(3000.0), Some(3000.0));
+        report.smart.nvme_health = Some(NvmeSmartHealth {
+            critical_warning: Some(0),
+            percentage_used: Some(100),
+            ..NvmeSmartHealth::default()
+        });
+        evaluate(&mut report);
+        assert_eq!(report.recommendation, Recommendation::Revisar);
+    }
+
+    #[test]
+    fn nvme_does_not_use_missing_ata_sector_attributes_as_incomplete_smart() {
+        let mut report = sample(DiskClass::Nvme, Some(3000.0), Some(3000.0));
+        report.smart.nvme_health = Some(NvmeSmartHealth {
+            critical_warning: Some(0),
+            available_spare_percent: Some(99),
+            available_spare_threshold_percent: Some(10),
+            percentage_used: Some(12),
+            ..NvmeSmartHealth::default()
+        });
+        evaluate(&mut report);
+        assert_eq!(report.recommendation, Recommendation::Ok);
+        assert!(!report.reasons.iter().any(|reason| reason.contains("setores")));
+    }
+
     #[test]
     fn one_slow_sequence_is_not_replace() {
         assert_ne!(
