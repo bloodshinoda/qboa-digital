@@ -147,13 +147,51 @@ pub(crate) struct SmartCollectionStatus {
     #[serde(default)]
     pub sector_attributes: Option<SmartSectorAttributeStatus>,
     #[serde(default)]
+    pub nvme_health_log: Option<SmartCollectionState>,
+    #[serde(default)]
     pub errors: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Default)]
+pub(crate) struct NvmeSmartHealth {
+    #[serde(default)]
+    pub critical_warning: Option<u8>,
+    #[serde(default)]
+    pub temperature_c: Option<f64>,
+    #[serde(default)]
+    pub available_spare_percent: Option<u8>,
+    #[serde(default)]
+    pub available_spare_threshold_percent: Option<u8>,
+    #[serde(default)]
+    pub percentage_used: Option<u8>,
+    #[serde(default)]
+    pub data_units_read: Option<String>,
+    #[serde(default)]
+    pub data_units_written: Option<String>,
+    #[serde(default)]
+    pub host_read_commands: Option<String>,
+    #[serde(default)]
+    pub host_write_commands: Option<String>,
+    #[serde(default)]
+    pub controller_busy_minutes: Option<String>,
+    #[serde(default)]
+    pub power_cycles: Option<String>,
+    #[serde(default)]
+    pub power_on_hours: Option<String>,
+    #[serde(default)]
+    pub unsafe_shutdowns: Option<String>,
+    #[serde(default)]
+    pub media_and_data_integrity_errors: Option<String>,
+    #[serde(default)]
+    pub error_information_log_entries: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Default)]
 pub(crate) struct SmartData {
     #[serde(default)]
     pub collection_status: Option<SmartCollectionStatus>,
+    #[serde(default)]
+    pub nvme_health: Option<NvmeSmartHealth>,
     pub usable: bool,
     pub predicted_failure: Option<bool>,
     pub reallocated: Option<u64>,
@@ -790,6 +828,54 @@ mod tests {
         assert!(smart.collection_status.is_none());
         assert!(smart_sector_status(&smart, "pending").is_none());
         assert!(smart_sector_reason(None, "pendentes").contains("laudo legado"));
+    }
+
+    #[test]
+    fn nvme_native_health_log_deserializes_and_round_trips_without_ata_attributes() {
+        let smart: SmartData = serde_json::from_value(serde_json::json!({
+            "usable": true,
+            "nvme_health": {
+                "critical_warning": 4,
+                "temperature_c": 29.9,
+                "available_spare_percent": 95,
+                "available_spare_threshold_percent": 10,
+                "percentage_used": 23,
+                "data_units_written": "52",
+                "media_and_data_integrity_errors": "2"
+            },
+            "collection_status": {
+                "nvme_health_log": "parsed"
+            },
+            "attributes": [],
+            "reliability_metrics": []
+        })).expect("native NVMe SMART data must deserialize");
+
+        let health = smart.nvme_health.as_ref().expect("NVMe health log must be retained");
+        assert_eq!(health.critical_warning, Some(4));
+        assert_eq!(health.available_spare_percent, Some(95));
+        assert_eq!(health.percentage_used, Some(23));
+        assert_eq!(health.data_units_written.as_deref(), Some("52"));
+        assert_eq!(health.media_and_data_integrity_errors.as_deref(), Some("2"));
+        assert_eq!(
+            smart.collection_status.as_ref().and_then(|status| status.nvme_health_log),
+            Some(SmartCollectionState::Parsed)
+        );
+
+        let encoded = serde_json::to_value(&smart).expect("NVMe health log must serialize");
+        let restored: SmartData = serde_json::from_value(encoded)
+            .expect("NVMe health log must survive a JSON round trip");
+        assert_eq!(restored, smart);
+    }
+
+    #[test]
+    fn legacy_smart_report_without_nvme_health_remains_compatible() {
+        let smart: SmartData = serde_json::from_value(serde_json::json!({
+            "usable": true,
+            "reallocated": 0,
+            "pending": 0,
+            "uncorrectable": 0
+        })).expect("legacy SATA/HDD SMART report must remain compatible");
+        assert!(smart.nvme_health.is_none());
     }
 
     #[test]

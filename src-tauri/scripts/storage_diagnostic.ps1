@@ -5,6 +5,109 @@ $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $mode = [string]$env:QBOA_STORAGE_MODE
 $diskId = [string]$env:QBOA_STORAGE_DISK_ID
 
+$nvmeSource = @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public static class QboaNvmeSmart {
+    private const uint FileShareRead = 1, FileShareWrite = 2, OpenExisting = 3, IoctlStorageQueryProperty = 0x002D1400;
+    private static readonly IntPtr InvalidHandle = new IntPtr(-1);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    private static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    private static extern bool DeviceIoControl(IntPtr handle, uint code, IntPtr input, uint inputLength, IntPtr output, uint outputLength, out uint returned, IntPtr overlapped);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    private static extern bool CloseHandle(IntPtr handle);
+    private static void WriteUInt32(byte[] b,int o,uint v) { Buffer.BlockCopy(BitConverter.GetBytes(v),0,b,o,4); }
+    private static uint ReadUInt32(byte[] b,int o) { return BitConverter.ToUInt32(b,o); }
+    public static byte[] ReadHealthLog(int diskNumber) {
+        if(diskNumber<0) throw new ArgumentOutOfRangeException("diskNumber");
+        IntPtr h=CreateFileW(@"\\.\PhysicalDrive"+diskNumber.ToString(),0,FileShareRead|FileShareWrite,IntPtr.Zero,OpenExisting,0,IntPtr.Zero);
+        if(h==InvalidHandle) throw new Win32Exception(Marshal.GetLastWin32Error(),"Não foi possível abrir o dispositivo NVMe.");
+        try {
+            const int header=8, protocolSize=40, logSize=512;
+            byte[] b=new byte[header+protocolSize+logSize];
+            WriteUInt32(b,0,50); WriteUInt32(b,4,0);
+            WriteUInt32(b,8,3); WriteUInt32(b,12,2); WriteUInt32(b,16,2);
+            WriteUInt32(b,20,0); WriteUInt32(b,24,protocolSize); WriteUInt32(b,28,logSize);
+            GCHandle pin=GCHandle.Alloc(b,GCHandleType.Pinned);
+            try {
+                uint returned; IntPtr p=pin.AddrOfPinnedObject();
+                if(!DeviceIoControl(h,IoctlStorageQueryProperty,p,(uint)b.Length,p,(uint)b.Length,out returned,IntPtr.Zero))
+                    throw new Win32Exception(Marshal.GetLastWin32Error(),"O Windows não disponibilizou o log SMART/Health NVMe.");
+                if(returned<header+protocolSize) throw new InvalidOperationException("Resposta NVMe menor que o cabeçalho esperado.");
+                uint offset=ReadUInt32(b,24), length=ReadUInt32(b,28);
+                if(offset<protocolSize || length<logSize || header+offset+logSize>returned)
+                    throw new InvalidOperationException("O Windows retornou um intervalo inválido para o log SMART/Health NVMe.");
+                byte[] result=new byte[logSize]; Buffer.BlockCopy(b,header+(int)offset,result,0,logSize); return result;
+            } finally { pin.Free(); }
+        } finally { CloseHandle(h); }
+    }
+}
+'@
+Add-Type -TypeDefinition $nvmeSource -Language CSharp -ErrorAction Stop
+Add-Type -AssemblyName System.Numerics -ErrorAction SilentlyContinue
+
+function ConvertFrom-NvmeUInt128([byte[]]$Raw, [int]$Offset) {
+    if ($null -eq $Raw -or $Offset -lt 0 -or ($Offset + 16) -gt $Raw.Length) { throw 'Campo NVMe de 128 bits fora dos limites do log.' }
+    $bytes = New-Object byte[] 17
+    [Array]::Copy($Raw, $Offset, $bytes, 0, 16)
+    $bytes[16] = 0
+    return ([System.Numerics.BigInteger]::new($bytes)).ToString([Globalization.CultureInfo]::InvariantCulture)
+}
+function ConvertFrom-NvmeHealthLog([byte[]]$Raw) {
+    if ($null -eq $Raw -or $Raw.Length -ne 512) { throw 'O log SMART/Health NVMe precisa conter exatamente 512 bytes.' }
+    $warning=[int]$Raw[0]; $kelvin=[int][BitConverter]::ToUInt16($Raw,1); $temp=$null
+    if($kelvin -ge 200 -and $kelvin -le 500) { $temp=[Math]::Round(($kelvin-273.15),1) }
+    $spare=[int]$Raw[3]; $spareThreshold=[int]$Raw[4]; $used=[int]$Raw[5]
+    $metrics=@()
+    $metrics += [pscustomobject]@{name='NVMe Critical Warning';value=('0x{0:X2}' -f $warning);unit='máscara de bits';source='Log SMART/Health NVMe'}
+    if($null -ne $temp) {$metrics += [pscustomobject]@{name='Temperatura composta NVMe';value=[string]$temp;unit='°C';source='Log SMART/Health NVMe'}}
+    $metrics += [pscustomobject]@{name='Available Spare';value=[string]$spare;unit='%';source='Log SMART/Health NVMe'}
+    $metrics += [pscustomobject]@{name='Available Spare Threshold';value=[string]$spareThreshold;unit='%';source='Log SMART/Health NVMe'}
+    $metrics += [pscustomobject]@{name='Percentage Used';value=[string]$used;unit='%';source='Log SMART/Health NVMe'}
+    $specs=@(
+      @{name='Data Units Read';offset=32;unit='unidades de 512.000 bytes'},
+      @{name='Data Units Written';offset=48;unit='unidades de 512.000 bytes'},
+      @{name='Host Read Commands';offset=64;unit='comandos'},
+      @{name='Host Write Commands';offset=80;unit='comandos'},
+      @{name='Controller Busy Time';offset=96;unit='minutos'},
+      @{name='Power Cycles';offset=112;unit='ciclos'},
+      @{name='Power On Hours';offset=128;unit='horas'},
+      @{name='Unsafe Shutdowns';offset=144;unit='eventos'},
+      @{name='Media and Data Integrity Errors';offset=160;unit='erros'},
+      @{name='Error Information Log Entries';offset=176;unit='entradas'}
+    )
+    $c=@{}
+    foreach($spec in $specs) {
+      $v=ConvertFrom-NvmeUInt128 -Raw $Raw -Offset $spec.offset
+      $c[$spec.name]=$v
+      $metrics += [pscustomobject]@{name=$spec.name;value=$v;unit=$spec.unit;source='Log SMART/Health NVMe'}
+    }
+    $flags=@()
+    if(($warning-band 1)-ne 0){$flags+='available_spare_below_threshold'}
+    if(($warning-band 2)-ne 0){$flags+='temperature_threshold'}
+    if(($warning-band 4)-ne 0){$flags+='reliability_degraded'}
+    if(($warning-band 8)-ne 0){$flags+='media_read_only'}
+    if(($warning-band 16)-ne 0){$flags+='volatile_memory_backup_failed'}
+    $sensors=@()
+    for($i=0;$i -lt 8;$i++){ $k=[int][BitConverter]::ToUInt16($Raw,200+($i*2)); if($k -ge 200 -and $k -le 500){$sensors += [pscustomobject]@{sensor=$i+1;temperature_c=[Math]::Round(($k-273.15),1)}} }
+    return [pscustomobject]@{
+      critical_warning=$warning;critical_warning_flags=@($flags)
+      temperature_kelvin=if($kelvin -gt 0){$kelvin}else{$null};temperature_c=$temp
+      available_spare_percent=if($spare -le 100){$spare}else{$null}
+      available_spare_threshold_percent=if($spareThreshold -le 100){$spareThreshold}else{$null}
+      percentage_used=$used
+      data_units_read=$c['Data Units Read'];data_units_written=$c['Data Units Written']
+      host_read_commands=$c['Host Read Commands'];host_write_commands=$c['Host Write Commands']
+      controller_busy_minutes=$c['Controller Busy Time'];power_cycles=$c['Power Cycles']
+      power_on_hours=$c['Power On Hours'];unsafe_shutdowns=$c['Unsafe Shutdowns']
+      media_and_data_integrity_errors=$c['Media and Data Integrity Errors']
+      error_information_log_entries=$c['Error Information Log Entries']
+      temperature_sensors=@($sensors);metrics=@($metrics)
+    }
+}
+
 $benchSource = @'
 using System;
 using System.ComponentModel;
@@ -404,9 +507,25 @@ function Get-SmartSnapshot([int]$diskNumber) {
     $reliability = @()
     $dataStatus = 'not_checked'
     $thresholdStatus = 'not_checked'
+    $nvmeHealth = $null
+    $nvmeStatus = 'not_attempted'
     $predictStatus = 'not_checked'
     $instanceStatus = 'not_checked'
     $parseStatus = 'not_checked'
+
+    if ((Get-DiskBusType $disk $diskInfo $pd) -eq 'NVMe') {
+        try {
+            $nvmePayload = [QboaNvmeSmart]::ReadHealthLog($diskNumber)
+            $nvmeHealth = ConvertFrom-NvmeHealthLog -Raw $nvmePayload
+            $nvmeStatus = 'parsed'
+            $sources += 'IOCTL_STORAGE_QUERY_PROPERTY / NVMe SMART/Health Log 0x02'
+            foreach ($metric in $nvmeHealth.metrics) { $reliability += $metric }
+            if ($null -eq $temperature -and $null -ne $nvmeHealth.temperature_c) { $temperature = [double]$nvmeHealth.temperature_c }
+        } catch {
+            $nvmeStatus = 'query_error'
+            $errors += ('Log SMART/Health NVMe: ' + $_.Exception.Message)
+        }
+    }
 
     $pnpParts = ([string]$disk.PNPDeviceID).Split('\')
     $prefix = ''
@@ -517,7 +636,7 @@ function Get-SmartSnapshot([int]$diskNumber) {
         pending = Get-SmartSectorAttributeStatus -Attribute $attr197 -DataStatus $dataStatus -ParseStatus $parseStatus
         uncorrectable = Get-SmartSectorAttributeStatus -Attribute $attr198 -DataStatus $dataStatus -ParseStatus $parseStatus
     }
-    $usable = ($attributes.Count -gt 0 -or $reliability.Count -gt 0 -or $null -ne $predictedFailure)
+    $usable = ($attributes.Count -gt 0 -or $reliability.Count -gt 0 -or $null -ne $predictedFailure -or $null -ne $nvmeHealth)
     return [pscustomobject]@{
         usable = [bool]$usable
         source = (($sources | Select-Object -Unique) -join ', ')
@@ -531,6 +650,7 @@ function Get-SmartSnapshot([int]$diskNumber) {
         temperature_c = $temperature
         attributes = @($attributes)
         reliability_metrics = @($reliability)
+        nvme_health = $nvmeHealth
         collection_status = [pscustomobject]@{
             failure_predict_data = $dataStatus
             failure_predict_thresholds = $thresholdStatus
@@ -538,6 +658,7 @@ function Get-SmartSnapshot([int]$diskNumber) {
             storage_reliability_counter = $counterStatus
             instance_match = $instanceStatus
             attributes_parse = $parseStatus
+            nvme_health_log = $nvmeStatus
             sector_attributes = [pscustomobject]$sectorStatus
             errors = @($errors)
         }
@@ -626,6 +747,27 @@ if ($mode -eq 'selftest') {
             throw ('Autoteste SMART falhou: esperado ' + $case.expected + ', recebido ' + $actualStatus + '.')
         }
     }
+    $nvmeFixture = New-Object byte[] 512
+    $nvmeFixture[0] = 4
+    [Array]::Copy([BitConverter]::GetBytes([UInt16]303), 0, $nvmeFixture, 1, 2)
+    $nvmeFixture[3] = 95
+    $nvmeFixture[4] = 10
+    $nvmeFixture[5] = 23
+    $nvmeFixture[48] = 52
+    $nvmeFixture[160] = 2
+    $nvmeParsed = ConvertFrom-NvmeHealthLog -Raw $nvmeFixture
+    if ($nvmeParsed.critical_warning -ne 4 -or $nvmeParsed.temperature_c -ne 29.9 -or
+        $nvmeParsed.available_spare_percent -ne 95 -or $nvmeParsed.percentage_used -ne 23) {
+        throw 'Autoteste NVMe falhou ao interpretar os campos normalizados do log SMART/Health.'
+    }
+    if ($nvmeParsed.data_units_written -ne '52' -or $nvmeParsed.media_and_data_integrity_errors -ne '2' -or
+        $nvmeParsed.critical_warning_flags[0] -ne 'reliability_degraded') {
+        throw 'Autoteste NVMe falhou ao interpretar os contadores de 128 bits ou os avisos críticos.'
+    }
+    $invalidNvmeRejected = $false
+    try { [void](ConvertFrom-NvmeHealthLog -Raw ([byte[]](1,2,3,4))) } catch { $invalidNvmeRejected = $true }
+    if (-not $invalidNvmeRejected) { throw 'Autoteste NVMe falhou: payload menor que 512 bytes deveria ser rejeitado.' }
+
     Add-Type -TypeDefinition $benchSource -Language CSharp -ErrorAction Stop
     $selfTestFileBytes = 16777216
     $selfTestMaxBytes = 16777216
@@ -924,6 +1066,7 @@ $report = [pscustomobject]@{
         usb_slow = $usbSlow
         attributes = @($smart.attributes)
         reliability_metrics = @($smart.reliability_metrics)
+        nvme_health = $smart.nvme_health
         collection_status = $smart.collection_status
     }
     recommendation = 'inconclusivo'

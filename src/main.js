@@ -2218,7 +2218,9 @@ function renderStorageReport(report, append = false) {
   const crcIncreased = smart.interface_crc_before !== null && smart.interface_crc_before !== undefined &&
     smart.interface_crc_after !== null && smart.interface_crc_after !== undefined &&
     Number(smart.interface_crc_after) > Number(smart.interface_crc_before);
-  const isSsd = report.class === "sata_ssd" || report.class === "nvme";
+  const isSsd = report.class === "sata_ssd";
+  const isNvme = report.class === "nvme";
+  const nvmeHealth = isNvme ? (smart.nvme_health || null) : null;
   const lifeAttribute = isSsd ? smartAttribute(231, 202) : null;
   const wearoutAttribute = isSsd ? smartAttribute(233) : null;
   const spareAttribute = isSsd ? smartAttribute(170, 232) : null;
@@ -2250,6 +2252,32 @@ function renderStorageReport(report, append = false) {
       "neutral"
     ]);
   }
+  const nvmePriorityCards = [];
+  if (nvmeHealth) {
+    const warning = Number(nvmeHealth.critical_warning || 0);
+    const criticalBits = (warning & 0x0C) !== 0;
+    nvmePriorityCards.push([
+      "Avisos críticos NVMe",
+      warning === 0 ? "Nenhum" : "0x" + warning.toString(16).padStart(2, "0").toUpperCase(),
+      warning === 0 ? "success" : criticalBits ? "danger" : "warning"
+    ]);
+    if (nvmeHealth.percentage_used !== null && nvmeHealth.percentage_used !== undefined) {
+      nvmePriorityCards.push(["Desgaste utilizado", smartValue(nvmeHealth.percentage_used, "%"), "neutral"]);
+    }
+    if (nvmeHealth.available_spare_percent !== null && nvmeHealth.available_spare_percent !== undefined) {
+      const belowThreshold = nvmeHealth.available_spare_threshold_percent !== null &&
+        nvmeHealth.available_spare_threshold_percent !== undefined &&
+        Number(nvmeHealth.available_spare_percent) < Number(nvmeHealth.available_spare_threshold_percent);
+      nvmePriorityCards.push(["Reserva disponível", smartValue(nvmeHealth.available_spare_percent, "%"), belowThreshold ? "warning" : "neutral"]);
+    }
+    if (nvmeHealth.media_and_data_integrity_errors !== null && nvmeHealth.media_and_data_integrity_errors !== undefined) {
+      const errors = String(nvmeHealth.media_and_data_integrity_errors);
+      nvmePriorityCards.push(["Erros de mídia e integridade", fmt(errors), Number(errors) > 0 ? "warning" : "success"]);
+    }
+    if (nvmeHealth.temperature_c !== null && nvmeHealth.temperature_c !== undefined) {
+      nvmePriorityCards.push(["Temperatura", smartValue(nvmeHealth.temperature_c, " °C"), "neutral"]);
+    }
+  }
   // Contadores de horas, CRC e previsão permanecem nos detalhes/aviso geral;
   // a grade principal fica reservada aos indicadores físicos mais relevantes.
   const sectorCards = [
@@ -2261,10 +2289,11 @@ function renderStorageReport(report, append = false) {
 
   const smartCards = [
     ...ssdPriorityCards,
+    ...nvmePriorityCards,
     ...sectorCards,
-    ...(!isSsd && smart.wear_percent !== null && smart.wear_percent !== undefined
+    ...(!isSsd && !isNvme && smart.wear_percent !== null && smart.wear_percent !== undefined
       ? [["Desgaste informado", smartValue(smart.wear_percent, "%"), "neutral"]] : []),
-    ...(smart.temperature_c !== null && smart.temperature_c !== undefined
+    ...(!isNvme && smart.temperature_c !== null && smart.temperature_c !== undefined
       ? [["Temperatura", smartValue(smart.temperature_c, " °C"), "neutral"]] : [])
   ];
   smartCards.forEach(([label, value, tone]) => {
@@ -2341,7 +2370,8 @@ function renderStorageReport(report, append = false) {
         ["Dados SMART WMI", collectionStatus.failure_predict_data],
         ["Instância do dispositivo", collectionStatus.instance_match],
         ["Interpretação dos atributos", collectionStatus.attributes_parse],
-        ["Contador de confiabilidade", collectionStatus.storage_reliability_counter]
+        ["Contador de confiabilidade", collectionStatus.storage_reliability_counter],
+        ["Log de saúde NVMe", collectionStatus.nvme_health_log]
       ].forEach(([label, value]) => {
         if (!value) return;
         const item = document.createElement("li");
@@ -2379,7 +2409,7 @@ function renderStorageReport(report, append = false) {
       const metricList = document.createElement("ul");
       metrics.forEach((metric) => {
         const item = document.createElement("li");
-        item.textContent = (metric.name || "Métrica") + ": " + (metric.value ?? "Indisponível");
+        item.textContent = (metric.name || "Métrica") + ": " + (metric.value ?? "Indisponível") + (metric.unit ? " " + metric.unit : "");
         metricList.appendChild(item);
       });
       details.append(metricHeading, metricList);
