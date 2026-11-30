@@ -780,6 +780,7 @@ mod tests {
                     pending: Some(SmartCollectionState::ProviderUnavailable),
                     uncorrectable: Some(SmartCollectionState::CollectionError),
                 }),
+                nvme_health_log: None,
                 errors: vec!["fixture error".into()],
             }),
             ..SmartData::default()

@@ -2272,7 +2272,7 @@ function renderStorageReport(report, append = false) {
     }
     if (nvmeHealth.media_and_data_integrity_errors !== null && nvmeHealth.media_and_data_integrity_errors !== undefined) {
       const errors = String(nvmeHealth.media_and_data_integrity_errors);
-      nvmePriorityCards.push(["Erros de mídia e integridade", fmt(errors), Number(errors) > 0 ? "warning" : "success"]);
+      nvmePriorityCards.push(["Erros de mídia e integridade", errors, Number(errors) > 0 ? "warning" : "success"]);
     }
     if (nvmeHealth.temperature_c !== null && nvmeHealth.temperature_c !== undefined) {
       nvmePriorityCards.push(["Temperatura", smartValue(nvmeHealth.temperature_c, " °C"), "neutral"]);

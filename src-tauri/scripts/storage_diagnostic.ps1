@@ -85,11 +85,11 @@ function ConvertFrom-NvmeHealthLog([byte[]]$Raw) {
       $metrics += [pscustomobject]@{name=$spec.name;value=$v;unit=$spec.unit;source='Log SMART/Health NVMe'}
     }
     $flags=@()
-    if(($warning-band 1)-ne 0){$flags+='available_spare_below_threshold'}
-    if(($warning-band 2)-ne 0){$flags+='temperature_threshold'}
-    if(($warning-band 4)-ne 0){$flags+='reliability_degraded'}
-    if(($warning-band 8)-ne 0){$flags+='media_read_only'}
-    if(($warning-band 16)-ne 0){$flags+='volatile_memory_backup_failed'}
+    if(($warning -band 1) -ne 0){$flags+='available_spare_below_threshold'}
+    if(($warning -band 2) -ne 0){$flags+='temperature_threshold'}
+    if(($warning -band 4) -ne 0){$flags+='reliability_degraded'}
+    if(($warning -band 8) -ne 0){$flags+='media_read_only'}
+    if(($warning -band 16) -ne 0){$flags+='volatile_memory_backup_failed'}
     $sensors=@()
     for($i=0;$i -lt 8;$i++){ $k=[int][BitConverter]::ToUInt16($Raw,200+($i*2)); if($k -ge 200 -and $k -le 500){$sensors += [pscustomobject]@{sensor=$i+1;temperature_c=[Math]::Round(($k-273.15),1)}} }
     return [pscustomobject]@{
