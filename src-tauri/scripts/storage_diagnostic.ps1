@@ -635,6 +635,13 @@ function Get-SmartSnapshot([int]$diskNumber) {
             $wearLimit = 100.0
         }
     }
+
+    # Para NVMe, a temperatura composta do log nativo é a fonte prioritária.
+    # Contadores genéricos do Windows podem reportar outro sensor ou valor divergente.
+    if ($null -ne $nvmeHealth -and $null -ne $nvmeHealth.temperature_c) {
+        $temperature = [double]$nvmeHealth.temperature_c
+    }
+
     if ($null -eq $wear -and $null -ne $wearAttr) {
         $wear = [double](100 - [int]$wearAttr.current)
         $wearLimit = [double](100 - [int]$wearAttr.threshold)
