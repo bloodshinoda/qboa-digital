@@ -2184,6 +2184,9 @@ function renderStorageReport(report, append = false) {
   });
 
   const smart = report.smart || {};
+  const smartAttributes = Array.isArray(smart.attributes) ? smart.attributes : [];
+  const smartMetrics = Array.isArray(smart.reliability_metrics) ? smart.reliability_metrics : [];
+  const smartAttribute = (...ids) => smartAttributes.find((attribute) => ids.includes(Number(attribute.id)));
   const smartSection = createSection("Dados SMART", smart.usable
     ? "Informações disponibilizadas pelo dispositivo e pelo provedor do Windows."
     : "O dispositivo ou controlador não expôs dados SMART utilizáveis. Ausência de leitura não significa que esteja saudável.");
@@ -2215,11 +2218,52 @@ function renderStorageReport(report, append = false) {
   const crcIncreased = smart.interface_crc_before !== null && smart.interface_crc_before !== undefined &&
     smart.interface_crc_after !== null && smart.interface_crc_after !== undefined &&
     Number(smart.interface_crc_after) > Number(smart.interface_crc_before);
+  const isSsd = report.class === "sata_ssd" || report.class === "nvme";
+  const lifeAttribute = isSsd ? smartAttribute(231, 202) : null;
+  const wearoutAttribute = isSsd ? smartAttribute(233) : null;
+  const spareAttribute = isSsd ? smartAttribute(170, 232) : null;
+  const powerHoursMetric = smartMetrics.find((metric) =>
+    String(metric.name || "").toLowerCase() === "poweronhours" && metric.value !== null && metric.value !== undefined);
+  const powerHoursAttribute = smartAttribute(9);
+  const ssdPriorityCards = [];
+
+  // IDs 231/202 são indicadores de vida restante em implementações que os
+  // definem assim. O valor normalizado é exibido, mas não classificado por cor.
+  if (lifeAttribute && Number.isFinite(Number(lifeAttribute.current)) &&
+      Number(lifeAttribute.current) >= 0 && Number(lifeAttribute.current) <= 100) {
+    ssdPriorityCards.push([
+      "Vida útil restante · ID " + lifeAttribute.id,
+      smartValue(lifeAttribute.current, "%"),
+      "neutral"
+    ]);
+  }
+  // 233, 170 e 232 variam conforme fabricante; preservar valor normalizado e
+  // bruto sem presumir que sejam percentuais universais.
+  if (wearoutAttribute) {
+    ssdPriorityCards.push([
+      "Indicador de desgaste · ID 233",
+      "Normalizado " + smartValue(wearoutAttribute.current) + " · bruto " + smartValue(wearoutAttribute.raw_value),
+      "neutral"
+    ]);
+  }
+  if (spareAttribute) {
+    ssdPriorityCards.push([
+      "Reserva disponível · ID " + spareAttribute.id,
+      "Normalizado " + smartValue(spareAttribute.current) + " · bruto " + smartValue(spareAttribute.raw_value),
+      "neutral"
+    ]);
+  }
+  const powerHours = powerHoursMetric ? powerHoursMetric.value : powerHoursAttribute?.raw_value;
+  if (powerHours !== null && powerHours !== undefined && Number.isFinite(Number(powerHours))) {
+    ssdPriorityCards.push(["Horas de funcionamento", fmt(powerHours, 0) + " h", "neutral"]);
+  }
+
   const smartCards = [
+    ...ssdPriorityCards,
     ["Setores realocados", smartSectorValue("reallocated", smart.reallocated), sectorTone("reallocated", smart.reallocated)],
     ["Setores pendentes", smartSectorValue("pending", smart.pending), sectorTone("pending", smart.pending)],
     ["Setores incorrigíveis", smartSectorValue("uncorrectable", smart.uncorrectable), sectorTone("uncorrectable", smart.uncorrectable)],
-    ["Desgaste informado", smartValue(smart.wear_percent, "%"), "neutral"],
+    ...(!isSsd || !lifeAttribute ? [["Desgaste informado", smartValue(smart.wear_percent, "%"), "neutral"]] : []),
     ["Temperatura", smartValue(smart.temperature_c, " °C"), "neutral"],
     ["Erros CRC · antes → depois", smartValue(smart.interface_crc_before) + " → " + smartValue(smart.interface_crc_after), crcIncreased ? "warning" : "neutral"],
     ["Previsão de falha", smart.predicted_failure === true ? "Sinalizada" : smart.predicted_failure === false ? "Não sinalizada" : "Não informada", predictedTone]
@@ -2235,6 +2279,12 @@ function renderStorageReport(report, append = false) {
     smartGrid.appendChild(card);
   });
   smartSection.appendChild(smartGrid);
+  if (isSsd && (lifeAttribute || wearoutAttribute || spareAttribute)) {
+    const firmwareNote = document.createElement("p");
+    firmwareNote.className = "storage-report-footnote";
+    firmwareNote.textContent = "Indicadores de vida útil, desgaste e reserva dependem da implementação do firmware. Os valores são exibidos como reportados, sem presumir uma escala universal.";
+    smartSection.appendChild(firmwareNote);
+  }
 
   const hasSmartAlert = smart.predicted_failure === true ||
     Number(smart.pending) > 0 || Number(smart.uncorrectable) > 0 ||
@@ -2263,8 +2313,8 @@ function renderStorageReport(report, append = false) {
     smartSection.appendChild(usbNotice);
   }
 
-  const attributes = Array.isArray(smart.attributes) ? smart.attributes : [];
-  const metrics = Array.isArray(smart.reliability_metrics) ? smart.reliability_metrics : [];
+  const attributes = smartAttributes;
+  const metrics = smartMetrics;
   const collectionStatus = smart.collection_status || null;
   if (attributes.length || metrics.length || smart.source || collectionStatus) {
     const details = document.createElement("details");
