@@ -595,51 +595,54 @@ pub(crate) fn evaluate(report: &mut StorageReport) {
                 reasons.push("SMART NVMe nativo indisponível; não foram presumidos contadores ATA.".into());
             }
         } else {
-        for (label, count) in [
-            ("realocados", report.smart.reallocated),
-            ("pendentes", report.smart.pending),
-            ("incorrigíveis", report.smart.uncorrectable),
-        ] {
-            if count.unwrap_or(0) > 0 {
-                recommendation = recommendation.worst(Recommendation::Trocar);
-                reasons.push(format!("SMART informa {count:?} setores {label}."));
-            } else if count.is_none() {
-                smart_core_complete = false;
-                reasons.push(smart_sector_reason(
-                    smart_sector_status(
-                        &report.smart,
-                        match label {
-                            "realocados" => "reallocated",
-                            "pendentes" => "pending",
-                            _ => "uncorrectable",
-                        },
-                    ),
-                    label,
-                ));
+            for (label, count) in [
+                ("realocados", report.smart.reallocated),
+                ("pendentes", report.smart.pending),
+                ("incorrigíveis", report.smart.uncorrectable),
+            ] {
+                if count.unwrap_or(0) > 0 {
+                    recommendation = recommendation.worst(Recommendation::Trocar);
+                    reasons.push(format!("SMART informa {count:?} setores {label}."));
+                } else if count.is_none() {
+                    smart_core_complete = false;
+                    reasons.push(smart_sector_reason(
+                        smart_sector_status(
+                            &report.smart,
+                            match label {
+                                "realocados" => "reallocated",
+                                "pendentes" => "pending",
+                                _ => "uncorrectable",
+                            },
+                        ),
+                        label,
+                    ));
+                }
             }
-        }
-        if crc_increased {
-            reasons.push(
-                "Contador CRC da interface aumentou durante o teste; revisar cabo ou porta.".into(),
-            );
-        }
-        if let (Some(wear), Some(limit)) =
-            (report.smart.wear_percent, report.smart.wear_limit_percent)
-        {
-            if wear.is_finite() && limit.is_finite() && wear >= limit {
-                recommendation = recommendation.worst(Recommendation::Trocar);
-                reasons
-                    .push("Desgaste atingiu ou ultrapassou o limite informado pelo disco.".into());
+            if crc_increased {
+                reasons.push(
+                    "Contador CRC da interface aumentou durante o teste; revisar cabo ou porta."
+                        .into(),
+                );
             }
-        } else {
-            if report.smart.wear_percent.is_some() || report.smart.wear_limit_percent.is_some() {
-                smart_core_complete = false;
+            if let (Some(wear), Some(limit)) =
+                (report.smart.wear_percent, report.smart.wear_limit_percent)
+            {
+                if wear.is_finite() && limit.is_finite() && wear >= limit {
+                    recommendation = recommendation.worst(Recommendation::Trocar);
+                    reasons.push(
+                        "Desgaste atingiu ou ultrapassou o limite informado pelo disco.".into(),
+                    );
+                }
+            } else {
+                if report.smart.wear_percent.is_some() || report.smart.wear_limit_percent.is_some()
+                {
+                    smart_core_complete = false;
+                }
+                reasons.push("Dados de desgaste SMART incompletos.".into());
             }
-            reasons.push("Dados de desgaste SMART incompletos.".into());
-        }
-        if report.smart.temperature_c.is_none() {
-            reasons.push("Temperatura SMART indisponível; não foi presumida como zero.".into());
-        }
+            if report.smart.temperature_c.is_none() {
+                reasons.push("Temperatura SMART indisponível; não foi presumida como zero.".into());
+            }
         }
         if recommendation == Recommendation::Ok && !smart_core_complete {
             recommendation = Recommendation::Inconclusivo;
@@ -725,7 +728,10 @@ mod tests {
     fn two_very_slow_sequences_without_smart_failure_only_request_review() {
         let report = sample(DiskClass::SataSsd, Some(87.02), Some(4.67));
         assert_eq!(report.recommendation, Recommendation::Revisar);
-        assert!(!report.reasons.iter().any(|reason| reason.contains("piso de troca")));
+        assert!(!report
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("piso de troca")));
     }
 
     #[test]
@@ -778,7 +784,10 @@ mod tests {
         });
         evaluate(&mut report);
         assert_eq!(report.recommendation, Recommendation::Ok);
-        assert!(!report.reasons.iter().any(|reason| reason.contains("setores")));
+        assert!(!report
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("setores")));
     }
 
     #[test]
