@@ -90,6 +90,7 @@ function ConvertFrom-NvmeHealthLog([byte[]]$Raw) {
     if(($warning -band 4) -ne 0){$flags+='reliability_degraded'}
     if(($warning -band 8) -ne 0){$flags+='media_read_only'}
     if(($warning -band 16) -ne 0){$flags+='volatile_memory_backup_failed'}
+    if($flags.Count -gt 0) { $metrics += [pscustomobject]@{name='NVMe Critical Warning Flags';value=($flags -join ', ');unit='';source='Log SMART/Health NVMe'} }
     $sensors=@()
     for($i=0;$i -lt 8;$i++){ $k=[int][BitConverter]::ToUInt16($Raw,200+($i*2)); if($k -ge 200 -and $k -le 500){$sensors += [pscustomobject]@{sensor=$i+1;temperature_c=[Math]::Round(($k-273.15),1)}} }
     return [pscustomobject]@{
@@ -514,16 +515,24 @@ function Get-SmartSnapshot([int]$diskNumber) {
     $parseStatus = 'not_checked'
 
     if ((Get-DiskBusType $disk $diskInfo $pd) -eq 'NVMe') {
+        $nvmePayload = $null
         try {
             $nvmePayload = [QboaNvmeSmart]::ReadHealthLog($diskNumber)
-            $nvmeHealth = ConvertFrom-NvmeHealthLog -Raw $nvmePayload
-            $nvmeStatus = 'parsed'
-            $sources += 'IOCTL_STORAGE_QUERY_PROPERTY / NVMe SMART/Health Log 0x02'
-            foreach ($metric in $nvmeHealth.metrics) { $reliability += $metric }
-            if ($null -eq $temperature -and $null -ne $nvmeHealth.temperature_c) { $temperature = [double]$nvmeHealth.temperature_c }
         } catch {
             $nvmeStatus = 'query_error'
-            $errors += ('Log SMART/Health NVMe: ' + $_.Exception.Message)
+            $errors += ('Consulta do log SMART/Health NVMe: ' + $_.Exception.Message)
+        }
+        if ($null -ne $nvmePayload) {
+            try {
+                $nvmeHealth = ConvertFrom-NvmeHealthLog -Raw $nvmePayload
+                $nvmeStatus = 'parsed'
+                $sources += 'IOCTL_STORAGE_QUERY_PROPERTY / NVMe SMART/Health Log 0x02'
+                foreach ($metric in $nvmeHealth.metrics) { $reliability += $metric }
+                if ($null -eq $temperature -and $null -ne $nvmeHealth.temperature_c) { $temperature = [double]$nvmeHealth.temperature_c }
+            } catch {
+                $nvmeStatus = 'parse_error'
+                $errors += ('Interpretação do log SMART/Health NVMe: ' + $_.Exception.Message)
+            }
         }
     }
 
@@ -754,13 +763,14 @@ if ($mode -eq 'selftest') {
     $nvmeFixture[4] = 10
     $nvmeFixture[5] = 23
     $nvmeFixture[48] = 52
+    $nvmeFixture[63] = 1
     $nvmeFixture[160] = 2
     $nvmeParsed = ConvertFrom-NvmeHealthLog -Raw $nvmeFixture
     if ($nvmeParsed.critical_warning -ne 4 -or $nvmeParsed.temperature_c -ne 29.9 -or
         $nvmeParsed.available_spare_percent -ne 95 -or $nvmeParsed.percentage_used -ne 23) {
         throw 'Autoteste NVMe falhou ao interpretar os campos normalizados do log SMART/Health.'
     }
-    if ($nvmeParsed.data_units_written -ne '52' -or $nvmeParsed.media_and_data_integrity_errors -ne '2' -or
+    if ($nvmeParsed.data_units_written -ne '1329227995784915872903807060280344628' -or $nvmeParsed.media_and_data_integrity_errors -ne '2' -or
         $nvmeParsed.critical_warning_flags[0] -ne 'reliability_degraded') {
         throw 'Autoteste NVMe falhou ao interpretar os contadores de 128 bits ou os avisos críticos.'
     }
