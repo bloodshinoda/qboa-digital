@@ -2253,20 +2253,22 @@ function renderStorageReport(report, append = false) {
       "neutral"
     ]);
   }
-  const powerHours = powerHoursMetric ? powerHoursMetric.value : powerHoursAttribute?.raw_value;
-  if (powerHours !== null && powerHours !== undefined && Number.isFinite(Number(powerHours))) {
-    ssdPriorityCards.push(["Horas de funcionamento", fmt(powerHours, 0) + " h", "neutral"]);
-  }
+  // Contadores de horas, CRC e previsão permanecem nos detalhes/aviso geral;
+  // a grade principal fica reservada aos indicadores físicos mais relevantes.
+  const sectorCards = [
+    ["Setores realocados", smart.reallocated, "reallocated"],
+    ["Setores pendentes", smart.pending, "pending"],
+    ["Setores incorrigíveis", smart.uncorrectable, "uncorrectable"]
+  ].filter(([, value]) => value !== null && value !== undefined && Number.isFinite(Number(value)))
+    .map(([label, value, field]) => [label, smartSectorValue(field, value), sectorTone(field, value)]);
 
   const smartCards = [
     ...ssdPriorityCards,
-    ["Setores realocados", smartSectorValue("reallocated", smart.reallocated), sectorTone("reallocated", smart.reallocated)],
-    ["Setores pendentes", smartSectorValue("pending", smart.pending), sectorTone("pending", smart.pending)],
-    ["Setores incorrigíveis", smartSectorValue("uncorrectable", smart.uncorrectable), sectorTone("uncorrectable", smart.uncorrectable)],
-    ...(!isSsd || !lifeAttribute ? [["Desgaste informado", smartValue(smart.wear_percent, "%"), "neutral"]] : []),
-    ["Temperatura", smartValue(smart.temperature_c, " °C"), "neutral"],
-    ["Erros CRC · antes → depois", smartValue(smart.interface_crc_before) + " → " + smartValue(smart.interface_crc_after), crcIncreased ? "warning" : "neutral"],
-    ["Previsão de falha", smart.predicted_failure === true ? "Sinalizada" : smart.predicted_failure === false ? "Não sinalizada" : "Não informada", predictedTone]
+    ...sectorCards,
+    ...(!isSsd && smart.wear_percent !== null && smart.wear_percent !== undefined
+      ? [["Desgaste informado", smartValue(smart.wear_percent, "%"), "neutral"]] : []),
+    ...(smart.temperature_c !== null && smart.temperature_c !== undefined
+      ? [["Temperatura", smartValue(smart.temperature_c, " °C"), "neutral"]] : [])
   ];
   smartCards.forEach(([label, value, tone]) => {
     const card = document.createElement("article");
@@ -2299,12 +2301,6 @@ function renderStorageReport(report, append = false) {
       [smart.reallocated, smart.pending, smart.uncorrectable].some((value) => value !== null && value !== undefined))) {
     smartState.className = "storage-report-notice success";
     smartState.textContent = "Nenhum alerta identificado nos indicadores SMART disponíveis. Atributos não fornecidos não foram considerados saudáveis.";
-  }
-  if (smart.wear_limit_percent !== null && smart.wear_limit_percent !== undefined) {
-    const wearLimit = document.createElement("p");
-    wearLimit.className = "storage-report-footnote";
-    wearLimit.textContent = "Limite de desgaste informado pelo dispositivo: " + fmt(smart.wear_limit_percent) + "%.";
-    smartSection.appendChild(wearLimit);
   }
   if (smart.usb_slow === true) {
     const usbNotice = document.createElement("p");
