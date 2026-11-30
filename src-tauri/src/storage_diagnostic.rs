@@ -862,7 +862,10 @@ mod tests {
         assert_eq!(health.data_units_written.as_deref(), Some("52"));
         assert_eq!(health.media_and_data_integrity_errors.as_deref(), Some("2"));
         assert_eq!(
-            smart.collection_status.as_ref().and_then(|status| status.nvme_health_log),
+            smart
+                .collection_status
+                .as_ref()
+                .and_then(|status| status.nvme_health_log),
             Some(SmartCollectionState::Parsed)
         );
 
