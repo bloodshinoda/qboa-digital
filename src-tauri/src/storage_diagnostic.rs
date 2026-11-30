@@ -806,7 +806,7 @@ mod tests {
     }
     #[test]
     fn smart_pending_overrides_good_speed() {
-        let mut report = sample(DiskClass::Nvme, Some(3000.0), Some(3000.0));
+        let mut report = sample(DiskClass::SataSsd, Some(500.0), Some(500.0));
         report.smart.pending = Some(1);
         evaluate(&mut report);
         assert_eq!(report.recommendation, Recommendation::Trocar);
