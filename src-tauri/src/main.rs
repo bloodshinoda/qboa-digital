@@ -3121,6 +3121,17 @@ fn get_technical_inventory_cpu_snapshot() -> Result<TechnicalInventoryCpuSnapsho
 }
 
 #[derive(Clone, Serialize)]
+struct TechnicalInventoryMemorySnapshot {
+    memory: technical_inventory::CategoryCollection<technical_inventory::MemoryCategory>,
+}
+
+#[tauri::command]
+fn get_technical_inventory_memory_snapshot() -> Result<TechnicalInventoryMemorySnapshot, String> {
+    let memory = technical_inventory_collectors::collect_memory_category()?;
+    Ok(TechnicalInventoryMemorySnapshot { memory })
+}
+
+#[derive(Clone, Serialize)]
 struct TechnicalInventoryFirmwareSnapshot {
     firmware: technical_inventory::CategoryCollection<technical_inventory::FirmwareCategory>,
 }
@@ -3656,6 +3667,7 @@ fn main() {
             get_technical_inventory_system_snapshot,
             get_technical_inventory_firmware_snapshot,
             get_technical_inventory_cpu_snapshot,
+            get_technical_inventory_memory_snapshot,
             get_technical_inventory_storage_snapshot,
             get_storage_integrity_candidates,
             run_storage_integrity_check,
