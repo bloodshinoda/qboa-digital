@@ -1954,7 +1954,9 @@ mod windows {
 
         #[test]
         fn smbios_chassis_type_is_read_from_the_formatted_structure() {
-            let table = [3, 6, 0, 0, 1, 3, b'A', b'C', b'M', b'E', 0, 0, 127, 4, 0, 0, 0, 0];
+            let table = [
+                3, 6, 0, 0, 1, 3, b'A', b'C', b'M', b'E', 0, 0, 127, 4, 0, 0, 0, 0,
+            ];
             assert_eq!(smbios_byte_field(&table, 3, 5), Some(3));
         }
 
