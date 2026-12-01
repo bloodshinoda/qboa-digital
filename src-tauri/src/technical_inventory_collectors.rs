@@ -6,8 +6,9 @@
 use crate::technical_inventory::{
     BiosInfo, CategoryCollection, CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind,
     FirmwareCategory, FirmwareMode, InventoryConfidence, InventoryIssue, InventorySource,
-    InventoryValueState, MachineIdentity, MotherboardInfo, Observed, OsArchitecture, ProcessorInfo,
-    Sensitive, SensitiveDataKind, SystemCategory, TpmInfo,
+    InventoryValueState, MachineIdentity, MemoryCategory, MemoryFormFactor, MemoryModuleInfo,
+    MemoryTechnology, MotherboardInfo, Observed, OsArchitecture, ProcessorInfo, Sensitive,
+    SensitiveDataKind, SystemCategory, TpmInfo,
 };
 use std::time::Instant;
 
@@ -56,6 +57,19 @@ mod windows {
     }
 
     #[repr(C)]
+    struct MemoryStatusEx {
+        length: u32,
+        memory_load: u32,
+        total_phys: u64,
+        avail_phys: u64,
+        total_page_file: u64,
+        avail_page_file: u64,
+        total_virtual: u64,
+        avail_virtual: u64,
+        avail_extended_virtual: u64,
+    }
+
+    #[repr(C)]
     struct SystemInfo {
         processor_architecture: u16,
         reserved: u16,
@@ -75,6 +89,7 @@ mod windows {
         fn GetSystemTimeAsFileTime(time: *mut FileTime);
         fn FileTimeToSystemTime(time: *const FileTime, system_time: *mut SystemTime) -> i32;
         fn GetNativeSystemInfo(info: *mut SystemInfo);
+        fn GlobalMemoryStatusEx(status: *mut MemoryStatusEx) -> i32;
         fn GetTickCount64() -> u64;
         fn GetComputerNameExW(name_type: i32, buffer: *mut u16, size: *mut u32) -> i32;
         fn GetUserDefaultUILanguage() -> u16;
@@ -1477,6 +1492,199 @@ mod windows {
         Ok(collection)
     }
 
+    fn smbios_memory_type(code: u8) -> MemoryTechnology {
+        match code {
+            20 => MemoryTechnology::Ddr,
+            21 => MemoryTechnology::Ddr2,
+            24 => MemoryTechnology::Ddr3,
+            26 => MemoryTechnology::Ddr4,
+            30 => MemoryTechnology::Lpddr3,
+            34 => MemoryTechnology::Ddr5,
+            35 => MemoryTechnology::Lpddr5,
+            36 => MemoryTechnology::Lpddr5x,
+            _ => MemoryTechnology::Unknown,
+        }
+    }
+
+    fn smbios_memory_form_factor(code: u8) -> MemoryFormFactor {
+        match code {
+            8 => MemoryFormFactor::Dimm,
+            12 => MemoryFormFactor::Sodimm,
+            13 => MemoryFormFactor::MicroDimm,
+            14 => MemoryFormFactor::MiniDimm,
+            10 => MemoryFormFactor::RowOfChips,
+            0 | 1 => MemoryFormFactor::Unknown,
+            _ => MemoryFormFactor::Unknown,
+        }
+    }
+
+    fn smbios_memory_capacity(record: &[u8]) -> Option<u64> {
+        let size = smbios_u16(record, 0x0c)?;
+        match size {
+            0 | 0xffff => None,
+            0x7fff => {
+                let extended = u32::from_le_bytes(record.get(0x1c..0x20)?.try_into().ok()?);
+                let megabytes = (extended & 0x7fff_ffff) as u64;
+                (megabytes > 0).then_some(megabytes * 1024 * 1024)
+            }
+            value if value & 0x8000 != 0 => Some(((value & 0x7fff) as u64) * 1024),
+            value => Some((value as u64) * 1024 * 1024),
+        }
+    }
+
+    fn smbios_memory_speed(record: &[u8], legacy_offset: usize, extended_offset: usize) -> Option<u64> {
+        let legacy = smbios_u16(record, legacy_offset)
+            .filter(|value| *value != 0 && *value != 0xffff)
+            .map(u64::from);
+        legacy.or_else(|| {
+            let extended = u32::from_le_bytes(
+                record.get(extended_offset..extended_offset + 4)?.try_into().ok()?,
+            );
+            (extended > 0 && extended != u32::MAX).then_some(extended as u64)
+        })
+    }
+
+    fn collect_memory_module(
+        record: &[u8],
+        strings: &[String],
+        at: &str,
+    ) -> Option<MemoryModuleInfo> {
+        let capacity = smbios_memory_capacity(record)?;
+        let text = |offset: usize, member: &str| {
+            smbios_record_string(record, strings, offset)
+                .map(|value| observed(value, "SMBIOS Type 17", member, at))
+                .unwrap_or_else(|| unavailable(at, &format!("{member} não informado pelo firmware.")))
+        };
+        let number = |value: Option<u64>, member: &str| {
+            value
+                .map(|value| observed(value, "SMBIOS Type 17", member, at))
+                .unwrap_or_else(|| unavailable(at, &format!("{member} não informado pelo firmware.")))
+        };
+        let memory_type = record.get(0x12).copied().filter(|value| *value != 0 && *value != 0xff)
+            .map(|value| observed(smbios_memory_type(value), "SMBIOS Type 17", "MemoryType", at))
+            .unwrap_or_else(|| unavailable(at, "Tipo de memória não informado pelo firmware."));
+        let raw_memory_type = record.get(0x12).copied().filter(|value| *value != 0 && *value != 0xff)
+            .map(|value| observed(value as u16, "SMBIOS Type 17", "MemoryType", at))
+            .unwrap_or_else(|| unavailable(at, "Código SMBIOS do tipo de memória indisponível."));
+        let form_factor = record.get(0x0e).copied().filter(|value| *value != 0xff)
+            .map(|value| observed(smbios_memory_form_factor(value), "SMBIOS Type 17", "FormFactor", at))
+            .unwrap_or_else(|| unavailable(at, "Formato do módulo não informado pelo firmware."));
+        let voltage = smbios_u16(record, 0x26)
+            .filter(|value| *value > 0 && *value != 0xffff)
+            .map(u32::from);
+        let cas_latency = not_applicable(
+            at,
+            "O SMBIOS Type 17 e as APIs nativas consultadas não fornecem timings CAS.",
+        );
+        let xmp_expo = not_applicable(
+            at,
+            "Perfis XMP/EXPO exigem leitura específica do SPD; não são inferidos pelo inventário.",
+        );
+
+        Some(MemoryModuleInfo {
+            locator: text(0x10, "DeviceLocator"),
+            bank_label: text(0x11, "BankLocator"),
+            capacity_bytes: observed(capacity, "SMBIOS Type 17", "Size", at),
+            manufacturer: text(0x17, "Manufacturer"),
+            part_number: text(0x1a, "PartNumber"),
+            memory_type,
+            form_factor,
+            configured_speed_mhz: number(
+                smbios_memory_speed(record, 0x20, 0x58),
+                "ConfiguredMemorySpeed",
+            ),
+            smbios_speed_mhz: number(
+                smbios_memory_speed(record, 0x15, 0x54),
+                "Speed",
+            ),
+            data_width_bits: number(
+                smbios_u16(record, 0x0a).filter(|value| *value > 0 && *value != 0xffff).map(u64::from),
+                "DataWidth",
+            ).map(|value| value.map(|v| v as u32)),
+            total_width_bits: number(
+                smbios_u16(record, 0x08).filter(|value| *value > 0 && *value != 0xffff).map(u64::from),
+                "TotalWidth",
+            ).map(|value| value.map(|v| v as u32)),
+            configured_voltage_mv: voltage
+                .map(|value| observed(value, "SMBIOS Type 17", "ConfiguredVoltage", at))
+                .unwrap_or_else(|| unavailable(at, "Tensão configurada não informada pelo firmware.")),
+            cas_latency,
+            xmp_expo_max_speed_mhz: xmp_expo,
+            raw_smbios_memory_type: raw_memory_type,
+        })
+    }
+
+    pub(super) fn collect_memory_category() -> Result<CategoryCollection<MemoryCategory>, String> {
+        let started = Instant::now();
+        let started_at = now_utc().ok_or_else(|| {
+            "Não foi possível obter o horário UTC para iniciar a coleta da RAM.".to_string()
+        })?;
+
+        let mut status = MemoryStatusEx {
+            length: std::mem::size_of::<MemoryStatusEx>() as u32,
+            memory_load: 0,
+            total_phys: 0,
+            avail_phys: 0,
+            total_page_file: 0,
+            avail_page_file: 0,
+            total_virtual: 0,
+            avail_virtual: 0,
+            avail_extended_virtual: 0,
+        };
+        if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 || status.total_phys == 0 {
+            return Err("GlobalMemoryStatusEx não retornou informações válidas de memória.".into());
+        }
+
+        let table = smbios_table();
+        let records = table.as_deref().map(smbios_records).unwrap_or_default();
+        let slot_count = records.iter()
+            .filter(|(kind, _, _)| *kind == 16)
+            .filter_map(|(_, record, _)| smbios_u16(record, 0x0d))
+            .filter(|count| *count > 0 && *count != 0xffff)
+            .try_fold(0u32, |total, count| total.checked_add(count as u32));
+
+        let modules: Vec<MemoryModuleInfo> = records.iter()
+            .filter(|(kind, _, _)| *kind == 17)
+            .filter_map(|(_, record, strings)| collect_memory_module(record, strings, &started_at))
+            .collect();
+
+        let physical = |value: u64, member: &str| {
+            observed(value, "kernel32!GlobalMemoryStatusEx", member, &started_at)
+        };
+        let reported_slot_count = slot_count
+            .map(|value| observed(value, "SMBIOS Type 16", "NumberOfMemoryDevices", &started_at))
+            .unwrap_or_else(|| unavailable(&started_at, "Quantidade de slots não informada pela estrutura SMBIOS Type 16."));
+
+        let mut warnings = Vec::new();
+        if table.is_none() {
+            warnings.push("Tabela SMBIOS indisponível; módulos e slots físicos podem não ser identificados.".into());
+        } else if modules.is_empty() {
+            warnings.push("O Windows informou a memória total, mas o firmware não forneceu módulos SMBIOS Type 17 válidos.".into());
+        }
+        if modules.iter().any(|module| module.capacity_bytes.value.is_none()) {
+            warnings.push("Um ou mais módulos foram identificados sem capacidade informada pelo firmware.".into());
+        }
+
+        let collection = CategoryCollection {
+            state: InventoryValueState::Available,
+            started_at: started_at.clone(),
+            finished_at: now_utc().unwrap_or_else(|| started_at.clone()),
+            duration_ms: started.elapsed().as_millis().max(1).min(u64::MAX as u128) as u64,
+            data: Some(MemoryCategory {
+                total_physical_bytes: physical(status.total_phys, "ullTotalPhys"),
+                available_physical_bytes: physical(status.avail_phys, "ullAvailPhys"),
+                total_virtual_bytes: physical(status.total_page_file, "ullTotalPageFile"),
+                available_virtual_bytes: physical(status.avail_page_file, "ullAvailPageFile"),
+                reported_slot_count,
+                modules,
+            }),
+            issues: Vec::<InventoryIssue>::new(),
+            warnings,
+        };
+        collection.validate()?;
+        Ok(collection)
+    }
+
     pub(super) fn collect_firmware_category() -> Result<CategoryCollection<FirmwareCategory>, String>
     {
         let started = Instant::now();
@@ -2021,6 +2229,16 @@ pub(crate) fn collect_cpu_category() -> Result<CategoryCollection<CpuCategory>, 
 
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn collect_cpu_category() -> Result<CategoryCollection<CpuCategory>, String> {
+    Err("O Inventário Técnico está disponível somente no Windows.".into())
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn collect_memory_category() -> Result<CategoryCollection<MemoryCategory>, String> {
+    windows::collect_memory_category()
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn collect_memory_category() -> Result<CategoryCollection<MemoryCategory>, String> {
     Err("O Inventário Técnico está disponível somente no Windows.".into())
 }
 
