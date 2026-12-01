@@ -1,7 +1,7 @@
 # Contrato — Inventário Técnico Completo 3.3
 
 **Branch:** `v3.3-dev`  
-**Etapa:** definição de escopo e contrato, antes da implementação  
+**Etapa:** contrato definido; implementação parcial em `v3.3-dev`  
 **Natureza:** coleta informativa, somente leitura
 
 ## 1. Objetivo
@@ -68,6 +68,21 @@ A coleta será organizada nas doze categorias abaixo. Cada categoria pode conter
 - Monitores enumerados, fabricante/modelo identificados via EDID quando disponível.
 - Resolução atual, resolução nativa reportada, frequência e profundidade de cor quando acessíveis.
 - Distinguir monitor conectado de registro histórico/desconectado quando a API permitir.
+- Preservar identificação por monitor e adaptador/saída, sem assumir que cada saída enumerada corresponde a uma tela física conectada.
+
+### 3.7.1 Micro-utilitário de inspeção de pixels (proposta)
+
+Além da coleta informativa do inventário, planejar um micro-utilitário independente, associado à categoria Monitores e inspirado no conceito do **UndeadPixel**, para ajudar o técnico/usuário a identificar visualmente pixels presos ou defeituosos.
+
+Escopo inicial sugerido:
+- Exibir padrões de tela cheia com cores sólidas selecionáveis (preto, branco, vermelho, verde e azul), além de alternância manual entre elas.
+- Permitir escolher em qual monitor exibir o padrão quando houver múltiplas telas; oferecer identificação visual do monitor selecionado.
+- Disponibilizar modo de janela e tela cheia, com saída imediata e previsível por Esc ou botão visível.
+- Manter a mudança de cor sob controle explícito do usuário; evitar flashes rápidos ou alternância agressiva. A ferramenta deve ser confortável e segura para inspeção visual.
+- Não capturar tela, não coletar conteúdo, não alterar configurações do monitor e não prometer reparar pixels mortos/presos. É uma ferramenta de identificação visual, não de correção.
+- Exibir uma orientação curta: limpar a tela com segurança antes da inspeção, usar padrões para observar pixels e distinguir defeito do painel de sujeira/reflexo; não pressionar o painel.
+
+**Separação de responsabilidades:** o micro-utilitário é uma ferramenta de diagnóstico visual interativa e não faz parte da coleta somente leitura do Inventário Técnico. Não deve atrasar nem ser executado automaticamente durante a coleta de inventário. Sua implementação pode compartilhar a identificação de monitores, mas terá fluxo e interface próprios.
 
 ### 3.8 Rede
 - Adaptadores físicos e virtuais, fabricante/modelo e estado.
@@ -201,7 +216,8 @@ A camada de apresentação não deve depender diretamente de comandos PowerShell
 4. Integrar GPU, armazenamento, monitores, rede, áudio/periféricos, bateria/energia, softwares e drivers.
 5. Implementar persistência e histórico sem recoleta silenciosa.
 6. Implementar interface, comparação e exportações.
-7. Validar em Windows 10/11, incluindo LTSC, diferentes edições e máquinas físicas/virtuais.
+7. Implementar separadamente o micro-utilitário de inspeção de pixels da seção 3.7.1, sem acoplá-lo à coleta automática do inventário.
+8. Validar em Windows 10/11, incluindo LTSC, diferentes edições e máquinas físicas/virtuais.
 
 Critérios de aceite:
 - Nenhuma categoria indisponível impede a apresentação das demais.
