@@ -1973,6 +1973,71 @@ mod windows {
         use super::*;
 
         #[test]
+        fn smbios_memory_capacity_decodes_megabytes_and_kilobytes() {
+            let mut record = vec![0u8; 0x20];
+            record[0x0c..0x0e].copy_from_slice(&4096u16.to_le_bytes());
+            assert_eq!(smbios_memory_capacity(&record), Some(4 * 1024 * 1024 * 1024));
+            record[0x0c..0x0e].copy_from_slice(&(0x8000u16 | 1024).to_le_bytes());
+            assert_eq!(smbios_memory_capacity(&record), Some(1024 * 1024));
+        }
+
+        #[test]
+        fn smbios_memory_capacity_uses_extended_size_when_required() {
+            let mut record = vec![0u8; 0x20];
+            record[0x0c..0x0e].copy_from_slice(&0x7fffu16.to_le_bytes());
+            record[0x1c..0x20].copy_from_slice(&32768u32.to_le_bytes());
+            assert_eq!(smbios_memory_capacity(&record), Some(32 * 1024 * 1024 * 1024));
+        }
+
+        #[test]
+        fn smbios_memory_capacity_does_not_invent_empty_or_unknown_sizes() {
+            let mut record = vec![0u8; 0x20];
+            assert_eq!(smbios_memory_capacity(&record), None);
+            record[0x0c..0x0e].copy_from_slice(&0xffffu16.to_le_bytes());
+            assert_eq!(smbios_memory_capacity(&record), None);
+        }
+
+        #[test]
+        fn smbios_memory_speed_prefers_reported_configured_speed() {
+            let mut record = vec![0u8; 0x5c];
+            record[0x20..0x22].copy_from_slice(&3200u16.to_le_bytes());
+            record[0x58..0x5c].copy_from_slice(&6400u32.to_le_bytes());
+            assert_eq!(smbios_memory_speed(&record, 0x20, 0x58), Some(3200));
+            record[0x20..0x22].copy_from_slice(&0xffffu16.to_le_bytes());
+            assert_eq!(smbios_memory_speed(&record, 0x20, 0x58), Some(6400));
+        }
+
+        #[test]
+        fn smbios_memory_module_keeps_cas_and_xmp_unavailable() {
+            let mut record = vec![0u8; 0x2a];
+            record[0x0c..0x0e].copy_from_slice(&8192u16.to_le_bytes());
+            record[0x0e] = 8;
+            record[0x10] = 1;
+            record[0x11] = 2;
+            record[0x12] = 26;
+            record[0x15..0x17].copy_from_slice(&3200u16.to_le_bytes());
+            record[0x17] = 3;
+            record[0x1a] = 4;
+            record[0x20..0x22].copy_from_slice(&3200u16.to_le_bytes());
+            record[0x26..0x28].copy_from_slice(&1200u16.to_le_bytes());
+            let strings = vec![
+                "DIMM_A1".into(),
+                "BANK 0".into(),
+                "Kingston".into(),
+                "KF432C16".into(),
+            ];
+
+            let module = collect_memory_module(&record, &strings, "2026-12-01T12:00:00Z").unwrap();
+            assert_eq!(module.capacity_bytes.value, Some(8 * 1024 * 1024 * 1024));
+            assert_eq!(module.memory_type.value, Some(MemoryTechnology::Ddr4));
+            assert_eq!(module.configured_speed_mhz.value, Some(3200));
+            assert_eq!(module.configured_voltage_mv.value, Some(1200));
+            assert_eq!(module.cas_latency.state, InventoryValueState::NotApplicable);
+            assert_eq!(module.xmp_expo_max_speed_mhz.state, InventoryValueState::NotApplicable);
+            module.validate().unwrap();
+        }
+
+        #[test]
         fn cpuid_cache_sizes_sum_cache_instances_across_logical_processors() {
             // L1D: 32 KiB/core; L1I: 32 KiB/core; L2: 512 KiB/core; L3: 16 MiB/package.
             let entries = [
