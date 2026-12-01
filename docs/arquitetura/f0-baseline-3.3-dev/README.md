@@ -1,9 +1,9 @@
 # Baseline arquitetural — QBoa Digital 3.3-dev
 
 **Branch auditada:** `v3.3-dev`  
-**Referência de código:** `a0da1770342df62cdd7f3887f1af0ac51370b250`  
-**Arquivo principal auditado:** `src-tauri/src/main.rs` — blob `f869fc2799bb2c2681263fa9b1ffa6e1d13968fe`  
-**Estado:** inventário estático atualizado; caracterização comportamental específica desta revisão ainda precisa ser repetida.
+**Referência de código:** `e183c1d261e426d2c87ed684bbc3e7d45b41ee85` (build #1024)  
+**Arquivo principal auditado:** `src-tauri/src/main.rs` — 3.674 linhas  
+**Estado:** inventário estático refeito sobre o HEAD atual; caracterização comportamental ainda parcial.
 
 > Este documento substitui a baseline antiga como referência para o trabalho 3.3. A pasta `f0-baseline-3.2.1` é preservada como registro histórico da etapa anterior.
 
@@ -11,21 +11,21 @@
 
 | Indicador | Estado observado |
 |---|---:|
-| Linhas em `main.rs` | 3.378 |
-| Módulos declarados diretamente em `main.rs` | 21 |
-| Comandos Tauri definidos diretamente em `main.rs` | 44 |
-| Comandos registrados no `generate_handler!` | 45 |
+| Linhas em `main.rs` | 3.674 |
+| Módulos declarados diretamente em `main.rs` | 26 |
+| Comandos Tauri definidos diretamente em `main.rs` | 51 |
+| Comandos registrados no `generate_handler!` | 52 |
 | Comandos registrados e definidos em outro módulo | 1 — `complete_diagnostic::update_complete_diagnostic_report` |
-| Linhas em `src/main.js` | 4.190 |
+| Linhas em `src/main.js` | 5.030 |
 | Listeners Tauri no frontend | 10 |
-| Testes unitários em `main.rs` | 20 |
+| Testes unitários em `main.rs` | 23 |
 | Testes em `operation_contracts.rs` | 11 |
 
 Os números são uma fotografia estática da referência indicada, não métricas dinâmicas nem afirmação de que toda a suíte foi executada nesta revisão.
 
 ## 2. Módulos Rust existentes
 
-Declarados pelo binário em `main.rs`:
+Declarados pelo binário em `main.rs` (26 módulos):
 
 - `capability_inventory`
 - `cleanup_engine`
@@ -44,7 +44,12 @@ Declarados pelo binário em `main.rs`:
 - `service_manager`
 - `service_profiles`
 - `storage_diagnostic`
+- `storage_integrity`
+- `storage_integrity_executor`
 - `system_compat`
+- `technical_inventory`
+- `technical_inventory_collectors`
+- `technical_inventory_storage`
 - `task_registry`
 - `tweak_profiles`
 - `windows_update`
@@ -53,7 +58,7 @@ O arquivo `lib.rs` exporta somente `memory_test`, `safety` e `task_registry`. O 
 
 ## 3. Superfície pública Tauri
 
-Os 45 handlers registrados atualmente são:
+Os 52 handlers registrados atualmente são:
 
 **Limpeza, preparação e segurança**
 - `get_tasks`
@@ -77,6 +82,8 @@ Os 45 handlers registrados atualmente são:
 - `list_storage_disks`
 - `run_storage_diagnostic`
 - `get_storage_diagnostic_reports`
+- `get_storage_integrity_candidates`
+- `run_storage_integrity_check`
 
 **Memória**
 - `start_memory_test`
@@ -99,7 +106,11 @@ Os 45 handlers registrados atualmente são:
 - `cancel_gpu_test`
 - `get_gpu_diagnostic_reports`
 
-**Capacidades e serviços**
+**Inventário Técnico, Capacidades e serviços**
+- `get_technical_inventory_system_snapshot`
+- `get_technical_inventory_firmware_snapshot`
+- `get_technical_inventory_cpu_snapshot`
+- `get_technical_inventory_storage_snapshot`
 - `get_capability_inventory`
 - `list_windows_services`
 - `manage_windows_service`
@@ -129,7 +140,7 @@ Compatibilidade obrigatória durante extrações: manter nomes, argumentos, tipo
 
 ## 5. Eventos Tauri observados
 
-O frontend registra dez listeners:
+O frontend registra onze listeners:
 
 - `qboa-event`
 - `qboa-memory-test-progress`
@@ -141,6 +152,7 @@ O frontend registra dez listeners:
 - `qboa-gpu-test-progress`
 - `qboa-gpu-test-state`
 - `qboa-gpu-test-finished`
+- `qboa-storage-benchmark-progress`
 
 Os eventos de operação usam o envelope `CleanupEventEnvelope`, com `event`, `task_id`, `execution_id`, `message`, `ok`, `progress` e `risk`. Eventos de sessão de hardware usam seus próprios snapshots e identificadores de sessão.
 
@@ -163,7 +175,7 @@ Portanto, o objetivo não é apenas dividir o arquivo em módulos menores. A sep
 
 O workflow `.github/workflows/windows-build.yml` para push/PR em `main` e `v3.3-dev`, além de tags `v*` e execução manual. Ele executa validação JavaScript, autoteste do coletor de armazenamento, `cargo fmt --check`, `cargo test --locked --all-targets` e build Windows. Builds de desenvolvimento incluem DevTools; tags de release não.
 
-O usuário informou que o build #775 passou. Isso é evidência de build aprovado pelo usuário, mas não substitui os novos testes de caracterização descritos no plano.
+Na referência auditada, o GitHub Actions build #1024 concluiu com sucesso: validação JavaScript, oito testes do coletor de armazenamento, `cargo fmt`, suíte Rust e build Windows de desenvolvimento. O empacotamento instalador/portátil também foi concluído. O build de release sem DevTools foi ignorado nesse workflow de branch, portanto não deve ser contado como validação de release.
 
 ## 8. Pontos arquiteturais que precisam de decisão
 
@@ -184,3 +196,12 @@ O usuário informou que o build #775 passou. Isso é evidência de build aprovad
 - [ ] CI verde após a inclusão dos testes.
 
 A F0 documental está atualizada. A liberação para extração de código depende dos itens pendentes, não apenas deste inventário.
+
+
+## 10. Atualização da auditoria em 2026-11-30
+
+- O coletor SMART/armazenamento foi validado pelo usuário em HDD, SATA SSD, NVMe e USB; esta auditoria não reabre essa frente nem solicita nova coleta.
+- A fundação do Inventário Técnico já possui modelos, validação/serialização e coletores parciais para sistema, CPU, firmware e armazenamento. Existem quatro comandos de snapshot registrados; isso não equivale à coleta orquestrada das doze categorias nem à experiência completa de inventário.
+- C08 possui três testes nomeados no `main.rs`: disputa concorrente, operação em cancelamento e liberação após estado terminal. Eles cobrem o `SafetyManager`/gate em nível unitário, mas ainda não demonstram sozinhos todas as combinações reais entre sessões RAM, CPU, GPU, armazenamento e limpeza. Classificação: parcial, não pendência em branco nem contrato totalmente fechado.
+- Os testes encontrados em `main.rs` somam 23; `operation_contracts.rs` mantém 11 testes conforme inventário anterior. Os testes Windows específicos e a suíte completa precisam ser avaliados por contrato, não inferidos apenas pela aprovação do build.
+- O branch build #1024 passou; builds #1021–#1023 falharam antes dele e #1024 é o HEAD atual aprovado. A falha histórica não deve ser confundida com estado atual.
