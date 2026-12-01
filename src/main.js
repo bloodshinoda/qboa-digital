@@ -888,7 +888,9 @@ async function loadCapabilityInventory(forceRefresh = false) {
   }
 
   button.disabled = true;
-  document.getElementById("capability-system").classList.add("is-refreshing");
+  const system = document.getElementById("capability-system");
+  system.classList.add("qboa-activity-target");
+  system.dataset.activity = "working";
   status.textContent = "Coletando evidências do Windows…";
   capabilityInventoryRequest = (async () => {
     try {
@@ -903,7 +905,7 @@ async function loadCapabilityInventory(forceRefresh = false) {
       document.getElementById("capability-warnings").replaceChildren();
     } finally {
       button.disabled = false;
-      document.getElementById("capability-system").classList.remove("is-refreshing");
+      system.dataset.activity = "idle";
       capabilityInventoryRequest = null;
     }
   })();
