@@ -1612,21 +1612,81 @@ mod tests {
     fn memory_category_accepts_missing_module_details() {
         let mut memory = memory_category_fixture();
         memory.modules.push(MemoryModuleInfo {
-            locator: observed(None, InventoryValueState::Unavailable, InventoryConfidence::Unavailable),
-            bank_label: observed(None, InventoryValueState::Unavailable, InventoryConfidence::Unavailable),
-            capacity_bytes: observed(None, InventoryValueState::Unavailable, InventoryConfidence::Unavailable),
-            manufacturer: observed(None, InventoryValueState::Unavailable, InventoryConfidence::Unavailable),
-            part_number: observed(None, InventoryValueState::Unavailable, InventoryConfidence::Unavailable),
-            memory_type: observed(None, InventoryValueState::Unavailable, InventoryConfidence::Unavailable),
-            form_factor: observed(None, InventoryValueState::Unavailable, InventoryConfidence::Unavailable),
-            configured_speed_mhz: observed(None, InventoryValueState::Unavailable, InventoryConfidence::Unavailable),
-            smbios_speed_mhz: observed(None, InventoryValueState::Unavailable, InventoryConfidence::Unavailable),
-            data_width_bits: observed(None, InventoryValueState::Unavailable, InventoryConfidence::Unavailable),
-            total_width_bits: observed(None, InventoryValueState::Unavailable, InventoryConfidence::Unavailable),
-            configured_voltage_mv: observed(None, InventoryValueState::Unavailable, InventoryConfidence::Unavailable),
-            cas_latency: observed(None, InventoryValueState::NotApplicable, InventoryConfidence::Confirmed),
-            xmp_expo_max_speed_mhz: observed(None, InventoryValueState::NotApplicable, InventoryConfidence::Confirmed),
-            raw_smbios_memory_type: observed(None, InventoryValueState::Unavailable, InventoryConfidence::Unavailable),
+            locator: observed(
+                None,
+                InventoryValueState::Unavailable,
+                InventoryConfidence::Unavailable,
+            ),
+            bank_label: observed(
+                None,
+                InventoryValueState::Unavailable,
+                InventoryConfidence::Unavailable,
+            ),
+            capacity_bytes: observed(
+                None,
+                InventoryValueState::Unavailable,
+                InventoryConfidence::Unavailable,
+            ),
+            manufacturer: observed(
+                None,
+                InventoryValueState::Unavailable,
+                InventoryConfidence::Unavailable,
+            ),
+            part_number: observed(
+                None,
+                InventoryValueState::Unavailable,
+                InventoryConfidence::Unavailable,
+            ),
+            memory_type: observed(
+                None,
+                InventoryValueState::Unavailable,
+                InventoryConfidence::Unavailable,
+            ),
+            form_factor: observed(
+                None,
+                InventoryValueState::Unavailable,
+                InventoryConfidence::Unavailable,
+            ),
+            configured_speed_mhz: observed(
+                None,
+                InventoryValueState::Unavailable,
+                InventoryConfidence::Unavailable,
+            ),
+            smbios_speed_mhz: observed(
+                None,
+                InventoryValueState::Unavailable,
+                InventoryConfidence::Unavailable,
+            ),
+            data_width_bits: observed(
+                None,
+                InventoryValueState::Unavailable,
+                InventoryConfidence::Unavailable,
+            ),
+            total_width_bits: observed(
+                None,
+                InventoryValueState::Unavailable,
+                InventoryConfidence::Unavailable,
+            ),
+            configured_voltage_mv: observed(
+                None,
+                InventoryValueState::Unavailable,
+                InventoryConfidence::Unavailable,
+            ),
+            cas_latency: observed(
+                None,
+                InventoryValueState::NotApplicable,
+                InventoryConfidence::Confirmed,
+            ),
+            xmp_expo_max_speed_mhz: observed(
+                None,
+                InventoryValueState::NotApplicable,
+                InventoryConfidence::Confirmed,
+            ),
+            raw_smbios_memory_type: observed(
+                None,
+                InventoryValueState::Unavailable,
+                InventoryConfidence::Unavailable,
+            ),
         });
         assert!(memory.validate().is_ok());
     }
