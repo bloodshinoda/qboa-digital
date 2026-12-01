@@ -2150,10 +2150,10 @@ mod windows {
             assert_eq!(module.memory_type.value, Some(MemoryTechnology::Ddr4));
             assert_eq!(module.configured_speed_mhz.value, Some(3200));
             assert_eq!(module.configured_voltage_mv.value, Some(1200));
-            assert_eq!(module.cas_latency.state, InventoryValueState::NotApplicable);
+            assert_eq!(module.cas_latency.state, InventoryValueState::Unavailable);
             assert_eq!(
                 module.xmp_expo_max_speed_mhz.state,
-                InventoryValueState::NotApplicable
+                InventoryValueState::Unavailable
             );
             module.validate().unwrap();
         }
