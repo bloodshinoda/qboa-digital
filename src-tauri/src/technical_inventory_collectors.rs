@@ -1535,13 +1535,20 @@ mod windows {
         }
     }
 
-    fn smbios_memory_speed(record: &[u8], legacy_offset: usize, extended_offset: usize) -> Option<u64> {
+    fn smbios_memory_speed(
+        record: &[u8],
+        legacy_offset: usize,
+        extended_offset: usize,
+    ) -> Option<u64> {
         let legacy = smbios_u16(record, legacy_offset)
             .filter(|value| *value != 0 && *value != 0xffff)
             .map(u64::from);
         legacy.or_else(|| {
             let extended = u32::from_le_bytes(
-                record.get(extended_offset..extended_offset + 4)?.try_into().ok()?,
+                record
+                    .get(extended_offset..extended_offset + 4)?
+                    .try_into()
+                    .ok()?,
             );
             (extended > 0 && extended != u32::MAX).then_some(extended as u64)
         })
@@ -1561,22 +1568,55 @@ mod windows {
         let text = |offset: usize, member: &str| {
             smbios_record_string(record, strings, offset)
                 .map(|value| observed(value, "SMBIOS Type 17", member, at))
-                .unwrap_or_else(|| unavailable(at, &format!("{member} não informado pelo firmware.")))
+                .unwrap_or_else(|| {
+                    unavailable(at, &format!("{member} não informado pelo firmware."))
+                })
         };
         let number = |value: Option<u64>, member: &str| {
             value
                 .map(|value| observed(value, "SMBIOS Type 17", member, at))
-                .unwrap_or_else(|| unavailable(at, &format!("{member} não informado pelo firmware.")))
+                .unwrap_or_else(|| {
+                    unavailable(at, &format!("{member} não informado pelo firmware."))
+                })
         };
-        let memory_type = record.get(0x12).copied().filter(|value| *value != 0 && *value != 0xff)
-            .map(|value| observed(smbios_memory_type(value), "SMBIOS Type 17", "MemoryType", at))
-            .unwrap_or_else(|| unavailable(at, "Tipo de memória não informado pelo firmware."));
-        let raw_memory_type = record.get(0x12).copied().filter(|value| *value != 0 && *value != 0xff)
+        let memory_type = record
+            .get(0x12)
+            .copied()
+            .filter(|value| *value != 0 && *value != 0xff)
+            .map(|value| {
+                observed(
+                    smbios_memory_type(value),
+                    "SMBIOS Type 17",
+                    "MemoryType",
+                    at,
+                )
+            })
+            .unwrap_or_else(|| {
+                unavailable(at, "Tipo de memória não informado pelo firmware.")
+            });
+        let raw_memory_type = record
+            .get(0x12)
+            .copied()
+            .filter(|value| *value != 0 && *value != 0xff)
             .map(|value| observed(value as u16, "SMBIOS Type 17", "MemoryType", at))
-            .unwrap_or_else(|| unavailable(at, "Código SMBIOS do tipo de memória indisponível."));
-        let form_factor = record.get(0x0e).copied().filter(|value| *value != 0xff)
-            .map(|value| observed(smbios_memory_form_factor(value), "SMBIOS Type 17", "FormFactor", at))
-            .unwrap_or_else(|| unavailable(at, "Formato do módulo não informado pelo firmware."));
+            .unwrap_or_else(|| {
+                unavailable(at, "Código SMBIOS do tipo de memória indisponível.")
+            });
+        let form_factor = record
+            .get(0x0e)
+            .copied()
+            .filter(|value| *value != 0xff)
+            .map(|value| {
+                observed(
+                    smbios_memory_form_factor(value),
+                    "SMBIOS Type 17",
+                    "FormFactor",
+                    at,
+                )
+            })
+            .unwrap_or_else(|| {
+                unavailable(at, "Formato do módulo não informado pelo firmware.")
+            });
         let voltage = smbios_u16(record, 0x26)
             .filter(|value| *value > 0 && *value != 0xffff)
             .map(u32::from);
@@ -1594,7 +1634,9 @@ mod windows {
             bank_label: text(0x11, "BankLocator"),
             capacity_bytes: capacity
                 .map(|value| observed(value, "SMBIOS Type 17", "Size", at))
-                .unwrap_or_else(|| unavailable(at, "Capacidade do módulo não informada pelo firmware.")),
+                .unwrap_or_else(|| {
+                    unavailable(at, "Capacidade do módulo não informada pelo firmware.")
+                }),
             manufacturer: text(0x17, "Manufacturer"),
             part_number: text(0x1a, "PartNumber"),
             memory_type,
@@ -1610,14 +1652,20 @@ mod windows {
             data_width_bits: smbios_u16(record, 0x0a)
                 .filter(|value| *value > 0 && *value != 0xffff)
                 .map(|value| observed(value as u32, "SMBIOS Type 17", "DataWidth", at))
-                .unwrap_or_else(|| unavailable(at, "Largura de dados não informada pelo firmware.")),
+                .unwrap_or_else(|| {
+                    unavailable(at, "Largura de dados não informada pelo firmware.")
+                }),
             total_width_bits: smbios_u16(record, 0x08)
                 .filter(|value| *value > 0 && *value != 0xffff)
                 .map(|value| observed(value as u32, "SMBIOS Type 17", "TotalWidth", at))
-                .unwrap_or_else(|| unavailable(at, "Largura total não informada pelo firmware.")),
+                .unwrap_or_else(|| {
+                    unavailable(at, "Largura total não informada pelo firmware.")
+                }),
             configured_voltage_mv: voltage
                 .map(|value| observed(value, "SMBIOS Type 17", "ConfiguredVoltage", at))
-                .unwrap_or_else(|| unavailable(at, "Tensão configurada não informada pelo firmware.")),
+                .unwrap_or_else(|| {
+                    unavailable(at, "Tensão configurada não informada pelo firmware.")
+                }),
             cas_latency,
             xmp_expo_max_speed_mhz: xmp_expo,
             raw_smbios_memory_type: raw_memory_type,
@@ -1647,32 +1695,60 @@ mod windows {
 
         let table = smbios_table();
         let records = table.as_deref().map(smbios_records).unwrap_or_default();
-        let slot_count = records.iter()
+        let slot_count = records
+            .iter()
             .filter(|(kind, _, _)| *kind == 16)
             .filter_map(|(_, record, _)| smbios_u16(record, 0x0d))
             .filter(|count| *count > 0 && *count != 0xffff)
             .try_fold(0u32, |total, count| total.checked_add(count as u32));
 
-        let modules: Vec<MemoryModuleInfo> = records.iter()
+        let modules: Vec<MemoryModuleInfo> = records
+            .iter()
             .filter(|(kind, _, _)| *kind == 17)
-            .filter_map(|(_, record, strings)| collect_memory_module(record, strings, &started_at))
+            .filter_map(|(_, record, strings)| {
+                collect_memory_module(record, strings, &started_at)
+            })
             .collect();
 
         let physical = |value: u64, member: &str| {
             observed(value, "kernel32!GlobalMemoryStatusEx", member, &started_at)
         };
         let reported_slot_count = slot_count
-            .map(|value| observed(value, "SMBIOS Type 16", "NumberOfMemoryDevices", &started_at))
-            .unwrap_or_else(|| unavailable(&started_at, "Quantidade de slots não informada pela estrutura SMBIOS Type 16."));
+            .map(|value| {
+                observed(
+                    value,
+                    "SMBIOS Type 16",
+                    "NumberOfMemoryDevices",
+                    &started_at,
+                )
+            })
+            .unwrap_or_else(|| {
+                unavailable(
+                    &started_at,
+                    "Quantidade de slots não informada pela estrutura SMBIOS Type 16.",
+                )
+            });
 
         let mut warnings = Vec::new();
         if table.is_none() {
-            warnings.push("Tabela SMBIOS indisponível; módulos e slots físicos podem não ser identificados.".into());
+            warnings.push(
+                "Tabela SMBIOS indisponível; módulos e slots físicos podem não ser identificados."
+                    .into(),
+            );
         } else if modules.is_empty() {
-            warnings.push("O Windows informou a memória total, mas o firmware não forneceu módulos SMBIOS Type 17 válidos.".into());
+            warnings.push(
+                "O Windows informou a memória total, mas o firmware não forneceu módulos SMBIOS Type 17 válidos."
+                    .into(),
+            );
         }
-        if modules.iter().any(|module| module.capacity_bytes.value.is_none()) {
-            warnings.push("Um ou mais módulos foram identificados sem capacidade informada pelo firmware.".into());
+        if modules
+            .iter()
+            .any(|module| module.capacity_bytes.value.is_none())
+        {
+            warnings.push(
+                "Um ou mais módulos foram identificados sem capacidade informada pelo firmware."
+                    .into(),
+            );
         }
 
         let collection = CategoryCollection {
