@@ -2075,7 +2075,10 @@ mod windows {
         fn smbios_memory_capacity_decodes_megabytes_and_kilobytes() {
             let mut record = vec![0u8; 0x20];
             record[0x0c..0x0e].copy_from_slice(&4096u16.to_le_bytes());
-            assert_eq!(smbios_memory_capacity(&record), Some(4 * 1024 * 1024 * 1024));
+            assert_eq!(
+                smbios_memory_capacity(&record),
+                Some(4 * 1024 * 1024 * 1024)
+            );
             record[0x0c..0x0e].copy_from_slice(&(0x8000u16 | 1024).to_le_bytes());
             assert_eq!(smbios_memory_capacity(&record), Some(1024 * 1024));
         }
@@ -2085,7 +2088,10 @@ mod windows {
             let mut record = vec![0u8; 0x20];
             record[0x0c..0x0e].copy_from_slice(&0x7fffu16.to_le_bytes());
             record[0x1c..0x20].copy_from_slice(&32768u32.to_le_bytes());
-            assert_eq!(smbios_memory_capacity(&record), Some(32 * 1024 * 1024 * 1024));
+            assert_eq!(
+                smbios_memory_capacity(&record),
+                Some(32 * 1024 * 1024 * 1024)
+            );
         }
 
         #[test]
@@ -2113,7 +2119,8 @@ mod windows {
             record[0x10] = 1;
             let strings = vec!["DIMM_B1".into()];
 
-            let module = collect_memory_module(&record, &strings, "2026-12-01T12:00:00Z").unwrap();
+            let module = collect_memory_module(&record, &strings, "2026-12-01T12:00:00Z")
+                .unwrap();
             assert_eq!(module.locator.value.as_deref(), Some("DIMM_B1"));
             assert_eq!(module.capacity_bytes.state, InventoryValueState::Unavailable);
         }
@@ -2144,7 +2151,10 @@ mod windows {
             assert_eq!(module.configured_speed_mhz.value, Some(3200));
             assert_eq!(module.configured_voltage_mv.value, Some(1200));
             assert_eq!(module.cas_latency.state, InventoryValueState::NotApplicable);
-            assert_eq!(module.xmp_expo_max_speed_mhz.state, InventoryValueState::NotApplicable);
+            assert_eq!(
+                module.xmp_expo_max_speed_mhz.state,
+                InventoryValueState::NotApplicable
+            );
             module.validate().unwrap();
         }
 
