@@ -1597,14 +1597,14 @@ mod windows {
                 smbios_memory_speed(record, 0x15, 0x54),
                 "Speed",
             ),
-            data_width_bits: number(
-                smbios_u16(record, 0x0a).filter(|value| *value > 0 && *value != 0xffff).map(u64::from),
-                "DataWidth",
-            ).map(|value| value.map(|v| v as u32)),
-            total_width_bits: number(
-                smbios_u16(record, 0x08).filter(|value| *value > 0 && *value != 0xffff).map(u64::from),
-                "TotalWidth",
-            ).map(|value| value.map(|v| v as u32)),
+            data_width_bits: smbios_u16(record, 0x0a)
+                .filter(|value| *value > 0 && *value != 0xffff)
+                .map(|value| observed(value as u32, "SMBIOS Type 17", "DataWidth", at))
+                .unwrap_or_else(|| unavailable(at, "Largura de dados não informada pelo firmware.")),
+            total_width_bits: smbios_u16(record, 0x08)
+                .filter(|value| *value > 0 && *value != 0xffff)
+                .map(|value| observed(value as u32, "SMBIOS Type 17", "TotalWidth", at))
+                .unwrap_or_else(|| unavailable(at, "Largura total não informada pelo firmware.")),
             configured_voltage_mv: voltage
                 .map(|value| observed(value, "SMBIOS Type 17", "ConfiguredVoltage", at))
                 .unwrap_or_else(|| unavailable(at, "Tensão configurada não informada pelo firmware.")),
