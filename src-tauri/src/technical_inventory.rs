@@ -709,7 +709,9 @@ impl MemoryCategory {
             }
         }
         for (index, module) in self.modules.iter().enumerate() {
-            module.validate().map_err(|error| format!("modules[{index}]: {error}"))?;
+            module
+                .validate()
+                .map_err(|error| format!("modules[{index}]: {error}"))?;
         }
         Ok(())
     }
@@ -732,11 +734,6 @@ impl MemoryModuleInfo {
         self.cas_latency.validate()?;
         self.xmp_expo_max_speed_mhz.validate()?;
         self.raw_smbios_memory_type.validate()?;
-        if let (Some(data), Some(total)) = (self.data_width_bits.value, self.total_width_bits.value) {
-            if total < data {
-                return Err("largura total do módulo não pode ser inferior à largura de dados".into());
-            }
-        }
         Ok(())
     }
 }
