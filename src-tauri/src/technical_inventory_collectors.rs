@@ -2016,6 +2016,18 @@ mod windows {
         }
 
         #[test]
+        fn smbios_memory_module_is_preserved_when_capacity_is_unknown() {
+            let mut record = vec![0u8; 0x20];
+            record[0x0c..0x0e].copy_from_slice(&0xffffu16.to_le_bytes());
+            record[0x10] = 1;
+            let strings = vec!["DIMM_B1".into()];
+
+            let module = collect_memory_module(&record, &strings, "2026-12-01T12:00:00Z").unwrap();
+            assert_eq!(module.locator.value.as_deref(), Some("DIMM_B1"));
+            assert_eq!(module.capacity_bytes.state, InventoryValueState::Unavailable);
+        }
+
+        #[test]
         fn smbios_memory_module_keeps_cas_and_xmp_unavailable() {
             let mut record = vec![0u8; 0x2a];
             record[0x0c..0x0e].copy_from_slice(&8192u16.to_le_bytes());
