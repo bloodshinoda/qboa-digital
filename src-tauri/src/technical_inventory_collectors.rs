@@ -1763,19 +1763,22 @@ mod windows {
             );
         }
 
+        let data = MemoryCategory {
+            total_physical_bytes: physical(status.total_phys, "ullTotalPhys"),
+            available_physical_bytes: physical(status.avail_phys, "ullAvailPhys"),
+            total_virtual_bytes: physical(status.total_page_file, "ullTotalPageFile"),
+            available_virtual_bytes: physical(status.avail_page_file, "ullAvailPageFile"),
+            reported_slot_count,
+            modules,
+        };
+        data.validate()?;
+
         let collection = CategoryCollection {
             state: InventoryValueState::Available,
             started_at: started_at.clone(),
             finished_at: now_utc().unwrap_or_else(|| started_at.clone()),
             duration_ms: started.elapsed().as_millis().max(1).min(u64::MAX as u128) as u64,
-            data: Some(MemoryCategory {
-                total_physical_bytes: physical(status.total_phys, "ullTotalPhys"),
-                available_physical_bytes: physical(status.avail_phys, "ullAvailPhys"),
-                total_virtual_bytes: physical(status.total_page_file, "ullTotalPageFile"),
-                available_virtual_bytes: physical(status.avail_page_file, "ullAvailPageFile"),
-                reported_slot_count,
-                modules,
-            }),
+            data: Some(data),
             issues: Vec::<InventoryIssue>::new(),
             warnings,
         };
