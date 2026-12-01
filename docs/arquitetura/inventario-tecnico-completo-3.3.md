@@ -215,7 +215,7 @@ A camada de apresentação não deve depender diretamente de comandos PowerShell
 - Coleta de memória física/virtual pelo `GlobalMemoryStatusEx`.
 - Slots pelo SMBIOS Type 16 e módulos pelo Type 17, preservando módulos cuja capacidade esteja ausente.
 - Tipo, formato, fabricante, part number, larguras, velocidade reportada/configurada e tensão são preenchidos somente quando informados pelo firmware.
-- CAS Latency e XMP/EXPO permanecem explicitamente não aplicáveis à fonte atual; não são estimados.
+- CAS Latency e XMP/EXPO permanecem explicitamente indisponíveis pela fonte atual; não são estimados.
 - Comando Tauri `get_technical_inventory_memory_snapshot` registrado.
 - Testes unitários adicionados para capacidade SMBIOS, tamanho estendido, velocidades e campos que não devem ser inventados.
 - Pendente: compilação/CI Windows e validação em hardware real com módulos diferentes, incluindo slots vazios, DDR4/DDR5 e firmware que omite campos.
