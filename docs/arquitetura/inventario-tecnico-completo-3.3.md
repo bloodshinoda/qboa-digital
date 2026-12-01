@@ -200,13 +200,25 @@ Abrir ou exportar um relatório histórico não deve disparar uma nova coleta. N
 Pontos existentes a avaliar e reutilizar sem acoplamento indevido:
 
 - `capability_inventory.rs`: evidências de capacidades, TPM, Secure Boot, virtualização, dispositivos e recursos do Windows.
-- `memory_inventory.rs`: módulos e parâmetros reportados de RAM.
+- `memory_inventory.rs`: coletor legado usado pelo comando antigo de inventário de memória; permanece isolado do contrato novo.
+- RAM no Inventário Técnico: coletor nativo em `technical_inventory_collectors.rs`, usando `GlobalMemoryStatusEx` e SMBIOS Type 16/17; não inicia PowerShell nem executa teste de estabilidade.
 - `cpu_diagnostic.rs`: identificação de CPU e informações já coletadas; separar inventário de disponibilidade de sensores/teste.
 - `gpu_diagnostic.rs`: adaptadores e drivers; separar inventário de telemetria e teste de estabilidade.
 - `storage_diagnostic.rs`: identificação de discos/volumes; separar inventário de benchmark e avaliação.
 - `diagnostics_store.rs`: referência de práticas de persistência, não repositório compartilhado.
 
 A camada de apresentação não deve depender diretamente de comandos PowerShell nem conhecer detalhes de APIs Windows. Os coletores devem produzir modelos tipados e testáveis; a orquestração reúne resultados parciais e persiste a fotografia.
+
+### Estado de implementação — atualização RAM
+
+- Contrato `MemoryCategory` e `MemoryModuleInfo` validado individualmente, com consistência entre memória disponível e total.
+- Coleta de memória física/virtual pelo `GlobalMemoryStatusEx`.
+- Slots pelo SMBIOS Type 16 e módulos pelo Type 17, preservando módulos cuja capacidade esteja ausente.
+- Tipo, formato, fabricante, part number, larguras, velocidade reportada/configurada e tensão são preenchidos somente quando informados pelo firmware.
+- CAS Latency e XMP/EXPO permanecem explicitamente não aplicáveis à fonte atual; não são estimados.
+- Comando Tauri `get_technical_inventory_memory_snapshot` registrado.
+- Testes unitários adicionados para capacidade SMBIOS, tamanho estendido, velocidades e campos que não devem ser inventados.
+- Pendente: compilação/CI Windows e validação em hardware real com módulos diferentes, incluindo slots vazios, DDR4/DDR5 e firmware que omite campos.
 
 ## 10. Etapas de implementação e validação
 
