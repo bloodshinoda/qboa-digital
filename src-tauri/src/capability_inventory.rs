@@ -273,8 +273,6 @@ ConvertTo-Json -InputObject ([pscustomobject]@{system=$sys;capabilities=@($caps)
     command.creation_flags(0x08000000).args([
         "-NoProfile",
         "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
         "-Command",
         SCRIPT,
     ]);
