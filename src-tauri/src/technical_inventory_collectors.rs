@@ -328,10 +328,13 @@ mod windows {
         strings_end: usize,
     }
 
-    /// Valida e percorre estruturas SMBIOS sem ler além dos limites da tabela.
-    /// Uma tabela malformada é rejeitada por inteiro para evitar resultados parciais.
-    fn smbios_structures(table: &[u8]) -> Option<Vec<SmbiosStructure>> {
-        let mut structures = Vec::new();
+    /// Percorre a tabela incrementalmente e interrompe assim que encontra a
+    /// estrutura solicitada. Estruturas posteriores não invalidam um resultado
+    /// que já foi validado; dados malformados antes do alvo continuam sendo rejeitados.
+    fn smbios_find_structure(
+        table: &[u8],
+        mut matches: impl FnMut(&[u8], SmbiosStructure) -> bool,
+    ) -> Option<SmbiosStructure> {
         let mut offset = 0usize;
 
         while offset < table.len() {
@@ -355,21 +358,24 @@ mod windows {
                 .position(|pair| pair == [0, 0])
                 .map(|position| strings_start + position)?;
 
-            structures.push(SmbiosStructure {
+            let structure = SmbiosStructure {
                 structure_type,
                 offset,
                 formatted_length,
                 strings_start,
                 strings_end,
-            });
+            };
+            if matches(table, structure) {
+                return Some(structure);
+            }
 
             offset = strings_end.checked_add(2)?;
             if structure_type == 127 {
-                return Some(structures);
+                return None;
             }
         }
 
-        Some(structures)
+        None
     }
 
     fn smbios_structure_strings(table: &[u8], structure: SmbiosStructure) -> Vec<&[u8]> {
@@ -406,10 +412,9 @@ mod windows {
     }
 
     fn smbios_strings(table: &[u8], wanted_type: u8, indexes: &[usize]) -> Option<Vec<String>> {
-        let structures = smbios_structures(table)?;
-        let structure = structures
-            .into_iter()
-            .find(|structure| structure.structure_type == wanted_type)?;
+        let structure = smbios_find_structure(table, |_, structure| {
+            structure.structure_type == wanted_type
+        })?;
         smbios_strings_from_structure(table, structure, indexes)
     }
 
@@ -419,8 +424,7 @@ mod windows {
         const BASEBOARD_TYPE_OFFSET: usize = 0x0D;
         const MOTHERBOARD: u8 = 0x0A;
 
-        let structures = smbios_structures(table)?;
-        let structure = structures.into_iter().find(|structure| {
+        let structure = smbios_find_structure(table, |table, structure| {
             structure.structure_type == 2
                 && structure.formatted_length > BASEBOARD_TYPE_OFFSET
                 && table[structure.offset + BASEBOARD_TYPE_OFFSET] == MOTHERBOARD
@@ -429,10 +433,9 @@ mod windows {
     }
 
     fn smbios_byte_field(table: &[u8], wanted_type: u8, field_offset: usize) -> Option<u8> {
-        let structures = smbios_structures(table)?;
-        let structure = structures
-            .into_iter()
-            .find(|structure| structure.structure_type == wanted_type)?;
+        let structure = smbios_find_structure(table, |_, structure| {
+            structure.structure_type == wanted_type
+        })?;
         (field_offset < structure.formatted_length).then(|| table[structure.offset + field_offset])
     }
 
@@ -1886,17 +1889,17 @@ mod windows {
 
         #[test]
         fn smbios_rejects_formatted_length_smaller_than_header() {
-            assert!(smbios_structures(&[2, 3, 0, 0]).is_none());
+            assert!(smbios_find_structure(&[2, 3, 0, 0], |_, _| true).is_none());
         }
 
         #[test]
         fn smbios_rejects_truncated_formatted_structure() {
-            assert!(smbios_structures(&[2, 14, 0, 0, 1, 2, 3, 4]).is_none());
+            assert!(smbios_find_structure(&[2, 14, 0, 0, 1, 2, 3, 4], |_, _| true).is_none());
         }
 
         #[test]
         fn smbios_rejects_missing_string_set_terminator() {
-            assert!(smbios_structures(&[1, 4, 0, 0, b'A', 0]).is_none());
+            assert!(smbios_find_structure(&[1, 4, 0, 0, b'A', 0], |_, _| true).is_none());
         }
 
         #[test]
@@ -1923,7 +1926,7 @@ mod windows {
         }
 
         #[test]
-        fn smbios_rejects_malformed_structure_after_matching_type() {
+        fn smbios_preserves_valid_match_when_later_structure_is_malformed() {
             let mut table = Vec::new();
             append_smbios_test_structure(
                 &mut table,
@@ -1931,7 +1934,29 @@ mod windows {
                 &motherboard_test_fields(0x0A, [1, 2, 3, 4]),
                 &[b"ACME", b"Board", b"1", b"SN"],
             );
+            // Estrutura OEM posterior inválida: não deve apagar o resultado já validado.
             table.extend_from_slice(&[1, 2, 0, 0]);
+
+            assert_eq!(
+                smbios_motherboard_strings(&table, &[4, 5, 6, 7]).unwrap(),
+                vec![
+                    "ACME".to_string(),
+                    "Board".to_string(),
+                    "1".to_string(),
+                    "SN".to_string()
+                ]
+            );
+        }
+
+        #[test]
+        fn smbios_rejects_malformed_structure_before_requested_type() {
+            let mut table = vec![1, 2, 0, 0];
+            append_smbios_test_structure(
+                &mut table,
+                2,
+                &motherboard_test_fields(0x0A, [1, 2, 3, 4]),
+                &[b"ACME", b"Board", b"1", b"SN"],
+            );
 
             assert!(smbios_motherboard_strings(&table, &[4, 5, 6, 7]).is_none());
         }
