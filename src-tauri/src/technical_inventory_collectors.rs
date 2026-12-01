@@ -2161,7 +2161,8 @@ mod windows {
                 "KF432C16".into(),
             ];
 
-            let module = collect_memory_module(&record, &strings, "2026-12-01T12:00:00Z").unwrap();
+            let module =
+                collect_memory_module(&record, &strings, "2026-12-01T12:00:00Z").unwrap();
             assert_eq!(module.capacity_bytes.value, Some(8 * 1024 * 1024 * 1024));
             assert_eq!(module.memory_type.value, Some(MemoryTechnology::Ddr4));
             assert_eq!(module.configured_speed_mhz.value, Some(3200));
