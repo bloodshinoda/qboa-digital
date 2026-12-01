@@ -1806,7 +1806,7 @@ mod windows {
         fn smbios_parser_resolves_indexed_strings() {
             let table = [
                 1, 6, 0, 0, 1, 2, b'A', b'C', b'M', b'E', 0, b'M', b'o', b'd', b'e', b'l', b' ',
-                b'X', 0, 0, 127, 4, 0, 0,
+                b'X', 0, 0, 127, 4, 0, 0, 0, 0,
             ];
             assert_eq!(
                 smbios_strings(&table, 1, &[4, 5]).unwrap(),
@@ -1940,7 +1940,7 @@ mod windows {
         fn smbios_type_0_resolves_bios_fields() {
             let table = [
                 0, 9, 0, 0, 1, 2, 0, 0, 3, b'A', b'M', b'I', 0, b'F', b'1', b'.', b'2', 0, b'1',
-                b'1', b'/', b'1', b'7', b'/', b'2', b'0', b'2', b'6', 0, 0, 127, 4, 0, 0,
+                b'1', b'/', b'1', b'7', b'/', b'2', b'0', b'2', b'6', 0, 0, 127, 4, 0, 0, 0, 0,
             ];
             assert_eq!(
                 smbios_strings(&table, 0, &[4, 5, 8]).unwrap(),
@@ -1954,7 +1954,7 @@ mod windows {
 
         #[test]
         fn smbios_chassis_type_is_read_from_the_formatted_structure() {
-            let table = [3, 6, 0, 0, 1, 3, b'A', b'C', b'M', b'E', 0, 0, 127, 4, 0, 0];
+            let table = [3, 6, 0, 0, 1, 3, b'A', b'C', b'M', b'E', 0, 0, 127, 4, 0, 0, 0, 0];
             assert_eq!(smbios_byte_field(&table, 3, 5), Some(3));
         }
 
