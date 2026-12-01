@@ -270,12 +270,9 @@ try {
 ConvertTo-Json -InputObject ([pscustomobject]@{system=$sys;capabilities=@($caps);warnings=@($warnings)}) -Depth 8 -Compress
 "##;
     let mut command = Command::new("powershell.exe");
-    command.creation_flags(0x08000000).args([
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        SCRIPT,
-    ]);
+    command
+        .creation_flags(0x08000000)
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT]);
     let output = command
         .output()
         .map_err(|e| format!("Não foi possível iniciar a coleta de capacidades do Windows: {e}"))?;
