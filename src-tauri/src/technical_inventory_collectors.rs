@@ -1503,7 +1503,7 @@ mod windows {
             30 => MemoryTechnology::Lpddr4,
             34 => MemoryTechnology::Ddr5,
             35 => MemoryTechnology::Lpddr5,
-            // LPDDR4X, HBM e códigos reservados não são inferidos como LPDDR5X.
+            // Tipos sem variante equivalente no contrato, como HBM3, permanecem Unknown.
             _ => MemoryTechnology::Unknown,
         }
     }
@@ -2074,6 +2074,7 @@ mod windows {
         fn smbios_memory_type_uses_raw_type17_values() {
             assert_eq!(smbios_memory_type(18), MemoryTechnology::Ddr);
             assert_eq!(smbios_memory_type(19), MemoryTechnology::Ddr2);
+            assert_eq!(smbios_memory_type(20), MemoryTechnology::Ddr2);
             assert_eq!(smbios_memory_type(24), MemoryTechnology::Ddr3);
             assert_eq!(smbios_memory_type(26), MemoryTechnology::Ddr4);
             assert_eq!(smbios_memory_type(29), MemoryTechnology::Lpddr3);
