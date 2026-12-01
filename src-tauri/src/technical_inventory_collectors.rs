@@ -433,8 +433,7 @@ mod windows {
         let structure = structures
             .into_iter()
             .find(|structure| structure.structure_type == wanted_type)?;
-        (field_offset < structure.formatted_length)
-            .then(|| table[structure.offset + field_offset])
+        (field_offset < structure.formatted_length).then(|| table[structure.offset + field_offset])
     }
 
     fn smbios_table() -> Option<Vec<u8>> {
@@ -1484,11 +1483,8 @@ mod windows {
         })?;
 
         let table = smbios_table();
-        let motherboard_fields = smbios_motherboard_string_values(
-            table.as_deref(),
-            &[4, 5, 6, 7],
-            &started_at,
-        );
+        let motherboard_fields =
+            smbios_motherboard_string_values(table.as_deref(), &[4, 5, 6, 7], &started_at);
         let bios_fields = smbios_string_values(
             table.as_deref(),
             0,
@@ -1828,11 +1824,15 @@ mod windows {
             table.push((4 + formatted_fields.len()) as u8);
             table.extend_from_slice(&[0, 0]);
             table.extend_from_slice(formatted_fields);
-            for value in strings {
-                table.extend_from_slice(value);
+            if strings.is_empty() {
+                table.extend_from_slice(&[0, 0]);
+            } else {
+                for value in strings {
+                    table.extend_from_slice(value);
+                    table.push(0);
+                }
                 table.push(0);
             }
-            table.push(0);
         }
 
         fn motherboard_test_fields(board_type: u8, indexes: [u8; 4]) -> Vec<u8> {
