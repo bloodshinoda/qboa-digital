@@ -318,6 +318,11 @@ impl TechnicalInventory {
                 .validate()?;
         }
         self.categories.memory.validate()?;
+        if self.categories.memory.state == InventoryValueState::Available {
+            self.categories.memory.data.as_ref()
+                .ok_or_else(|| "categoria RAM available exige data".to_string())?
+                .validate()?;
+        }
         self.categories.gpu.validate()?;
         self.categories.storage.validate()?;
         if self.categories.storage.state == InventoryValueState::Available {
@@ -681,6 +686,61 @@ pub struct MemoryModuleInfo {
     pub xmp_expo_max_speed_mhz: Observed<u64>,
     pub raw_smbios_memory_type: Observed<u16>,
 }
+
+impl MemoryCategory {
+    pub fn validate(&self) -> Result<(), String> {
+        self.total_physical_bytes.validate()?;
+        self.available_physical_bytes.validate()?;
+        self.total_virtual_bytes.validate()?;
+        self.available_virtual_bytes.validate()?;
+        self.reported_slot_count.validate()?;
+        if let (Some(total), Some(available)) =
+            (self.total_physical_bytes.value, self.available_physical_bytes.value)
+        {
+            if available > total {
+                return Err("memória física disponível não pode exceder o total".into());
+            }
+        }
+        if let (Some(total), Some(available)) =
+            (self.total_virtual_bytes.value, self.available_virtual_bytes.value)
+        {
+            if available > total {
+                return Err("memória virtual disponível não pode exceder o total".into());
+            }
+        }
+        for (index, module) in self.modules.iter().enumerate() {
+            module.validate().map_err(|error| format!("modules[{index}]: {error}"))?;
+        }
+        Ok(())
+    }
+}
+
+impl MemoryModuleInfo {
+    pub fn validate(&self) -> Result<(), String> {
+        self.locator.validate()?;
+        self.bank_label.validate()?;
+        self.capacity_bytes.validate()?;
+        self.manufacturer.validate()?;
+        self.part_number.validate()?;
+        self.memory_type.validate()?;
+        self.form_factor.validate()?;
+        self.configured_speed_mhz.validate()?;
+        self.smbios_speed_mhz.validate()?;
+        self.data_width_bits.validate()?;
+        self.total_width_bits.validate()?;
+        self.configured_voltage_mv.validate()?;
+        self.cas_latency.validate()?;
+        self.xmp_expo_max_speed_mhz.validate()?;
+        self.raw_smbios_memory_type.validate()?;
+        if let (Some(data), Some(total)) = (self.data_width_bits.value, self.total_width_bits.value) {
+            if total < data {
+                return Err("largura total do módulo não pode ser inferior à largura de dados".into());
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryTechnology {
