@@ -1591,17 +1591,13 @@ mod windows {
                     at,
                 )
             })
-            .unwrap_or_else(|| {
-                unavailable(at, "Tipo de memória não informado pelo firmware.")
-            });
+            .unwrap_or_else(|| unavailable(at, "Tipo de memória não informado pelo firmware."));
         let raw_memory_type = record
             .get(0x12)
             .copied()
             .filter(|value| *value != 0 && *value != 0xff)
             .map(|value| observed(value as u16, "SMBIOS Type 17", "MemoryType", at))
-            .unwrap_or_else(|| {
-                unavailable(at, "Código SMBIOS do tipo de memória indisponível.")
-            });
+            .unwrap_or_else(|| unavailable(at, "Código SMBIOS do tipo de memória indisponível."));
         let form_factor = record
             .get(0x0e)
             .copied()
@@ -1614,9 +1610,7 @@ mod windows {
                     at,
                 )
             })
-            .unwrap_or_else(|| {
-                unavailable(at, "Formato do módulo não informado pelo firmware.")
-            });
+            .unwrap_or_else(|| unavailable(at, "Formato do módulo não informado pelo firmware."));
         let voltage = smbios_u16(record, 0x26)
             .filter(|value| *value > 0 && *value != 0xffff)
             .map(u32::from);
@@ -1645,10 +1639,7 @@ mod windows {
                 smbios_memory_speed(record, 0x20, 0x58),
                 "ConfiguredMemorySpeed",
             ),
-            smbios_speed_mhz: number(
-                smbios_memory_speed(record, 0x15, 0x54),
-                "Speed",
-            ),
+            smbios_speed_mhz: number(smbios_memory_speed(record, 0x15, 0x54), "Speed"),
             data_width_bits: smbios_u16(record, 0x0a)
                 .filter(|value| *value > 0 && *value != 0xffff)
                 .map(|value| observed(value as u32, "SMBIOS Type 17", "DataWidth", at))
@@ -1658,9 +1649,7 @@ mod windows {
             total_width_bits: smbios_u16(record, 0x08)
                 .filter(|value| *value > 0 && *value != 0xffff)
                 .map(|value| observed(value as u32, "SMBIOS Type 17", "TotalWidth", at))
-                .unwrap_or_else(|| {
-                    unavailable(at, "Largura total não informada pelo firmware.")
-                }),
+                .unwrap_or_else(|| unavailable(at, "Largura total não informada pelo firmware.")),
             configured_voltage_mv: voltage
                 .map(|value| observed(value, "SMBIOS Type 17", "ConfiguredVoltage", at))
                 .unwrap_or_else(|| {
@@ -1705,9 +1694,7 @@ mod windows {
         let modules: Vec<MemoryModuleInfo> = records
             .iter()
             .filter(|(kind, _, _)| *kind == 17)
-            .filter_map(|(_, record, strings)| {
-                collect_memory_module(record, strings, &started_at)
-            })
+            .filter_map(|(_, record, strings)| collect_memory_module(record, strings, &started_at))
             .collect();
 
         let physical = |value: u64, member: &str| {
@@ -2135,10 +2122,12 @@ mod windows {
             record[0x10] = 1;
             let strings = vec!["DIMM_B1".into()];
 
-            let module = collect_memory_module(&record, &strings, "2026-12-01T12:00:00Z")
-                .unwrap();
+            let module = collect_memory_module(&record, &strings, "2026-12-01T12:00:00Z").unwrap();
             assert_eq!(module.locator.value.as_deref(), Some("DIMM_B1"));
-            assert_eq!(module.capacity_bytes.state, InventoryValueState::Unavailable);
+            assert_eq!(
+                module.capacity_bytes.state,
+                InventoryValueState::Unavailable
+            );
         }
 
         #[test]
@@ -2161,8 +2150,7 @@ mod windows {
                 "KF432C16".into(),
             ];
 
-            let module =
-                collect_memory_module(&record, &strings, "2026-12-01T12:00:00Z").unwrap();
+            let module = collect_memory_module(&record, &strings, "2026-12-01T12:00:00Z").unwrap();
             assert_eq!(module.capacity_bytes.value, Some(8 * 1024 * 1024 * 1024));
             assert_eq!(module.memory_type.value, Some(MemoryTechnology::Ddr4));
             assert_eq!(module.configured_speed_mhz.value, Some(3200));
