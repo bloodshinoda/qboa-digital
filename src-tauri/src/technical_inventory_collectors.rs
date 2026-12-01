@@ -1751,6 +1751,18 @@ mod windows {
             );
         }
 
+        if modules.iter().any(|module| {
+            matches!(
+                (module.data_width_bits.value, module.total_width_bits.value),
+                (Some(data), Some(total)) if total < data
+            )
+        }) {
+            warnings.push(
+                "O firmware informou largura total inferior à largura de dados em um ou mais módulos."
+                    .into(),
+            );
+        }
+
         let collection = CategoryCollection {
             state: InventoryValueState::Available,
             started_at: started_at.clone(),
