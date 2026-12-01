@@ -319,7 +319,10 @@ impl TechnicalInventory {
         }
         self.categories.memory.validate()?;
         if self.categories.memory.state == InventoryValueState::Available {
-            self.categories.memory.data.as_ref()
+            self.categories
+                .memory
+                .data
+                .as_ref()
                 .ok_or_else(|| "categoria RAM available exige data".to_string())?
                 .validate()?;
         }
@@ -694,16 +697,18 @@ impl MemoryCategory {
         self.total_virtual_bytes.validate()?;
         self.available_virtual_bytes.validate()?;
         self.reported_slot_count.validate()?;
-        if let (Some(total), Some(available)) =
-            (self.total_physical_bytes.value, self.available_physical_bytes.value)
-        {
+        if let (Some(total), Some(available)) = (
+            self.total_physical_bytes.value,
+            self.available_physical_bytes.value,
+        ) {
             if available > total {
                 return Err("memória física disponível não pode exceder o total".into());
             }
         }
-        if let (Some(total), Some(available)) =
-            (self.total_virtual_bytes.value, self.available_virtual_bytes.value)
-        {
+        if let (Some(total), Some(available)) = (
+            self.total_virtual_bytes.value,
+            self.available_virtual_bytes.value,
+        ) {
             if available > total {
                 return Err("memória virtual disponível não pode exceder o total".into());
             }
