@@ -1674,13 +1674,13 @@ mod tests {
             ),
             cas_latency: observed(
                 None,
-                InventoryValueState::NotApplicable,
-                InventoryConfidence::Confirmed,
+                InventoryValueState::Unavailable,
+                InventoryConfidence::Unavailable,
             ),
             xmp_expo_max_speed_mhz: observed(
                 None,
-                InventoryValueState::NotApplicable,
-                InventoryConfidence::Confirmed,
+                InventoryValueState::Unavailable,
+                InventoryConfidence::Unavailable,
             ),
             raw_smbios_memory_type: observed(
                 None,
