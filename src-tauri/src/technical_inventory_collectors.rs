@@ -1493,15 +1493,17 @@ mod windows {
     }
 
     fn smbios_memory_type(code: u8) -> MemoryTechnology {
+        // Valores brutos do campo Memory Type da estrutura SMBIOS Type 17.
         match code {
-            20 => MemoryTechnology::Ddr,
-            21 => MemoryTechnology::Ddr2,
+            18 => MemoryTechnology::Ddr,
+            19 | 20 => MemoryTechnology::Ddr2,
             24 => MemoryTechnology::Ddr3,
             26 => MemoryTechnology::Ddr4,
-            30 => MemoryTechnology::Lpddr3,
+            29 => MemoryTechnology::Lpddr3,
+            30 => MemoryTechnology::Lpddr4,
             34 => MemoryTechnology::Ddr5,
             35 => MemoryTechnology::Lpddr5,
-            36 => MemoryTechnology::Lpddr5x,
+            // LPDDR4X, HBM e códigos reservados não são inferidos como LPDDR5X.
             _ => MemoryTechnology::Unknown,
         }
     }
@@ -1979,6 +1981,19 @@ mod windows {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn smbios_memory_type_uses_raw_type17_values() {
+            assert_eq!(smbios_memory_type(18), MemoryTechnology::Ddr);
+            assert_eq!(smbios_memory_type(19), MemoryTechnology::Ddr2);
+            assert_eq!(smbios_memory_type(24), MemoryTechnology::Ddr3);
+            assert_eq!(smbios_memory_type(26), MemoryTechnology::Ddr4);
+            assert_eq!(smbios_memory_type(29), MemoryTechnology::Lpddr3);
+            assert_eq!(smbios_memory_type(30), MemoryTechnology::Lpddr4);
+            assert_eq!(smbios_memory_type(34), MemoryTechnology::Ddr5);
+            assert_eq!(smbios_memory_type(35), MemoryTechnology::Lpddr5);
+            assert_eq!(smbios_memory_type(36), MemoryTechnology::Unknown);
+        }
 
         #[test]
         fn smbios_memory_capacity_decodes_megabytes_and_kilobytes() {
