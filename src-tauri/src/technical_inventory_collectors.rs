@@ -319,76 +319,122 @@ mod windows {
         observed(value, "Netapi32!NetGetJoinInformation", member, at)
     }
 
-    fn smbios_strings(table: &[u8], wanted_type: u8, indexes: &[usize]) -> Option<Vec<String>> {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct SmbiosStructure {
+        structure_type: u8,
+        offset: usize,
+        formatted_length: usize,
+        strings_start: usize,
+        strings_end: usize,
+    }
+
+    /// Valida e percorre estruturas SMBIOS sem ler além dos limites da tabela.
+    /// Uma tabela malformada é rejeitada por inteiro para evitar resultados parciais.
+    fn smbios_structures(table: &[u8]) -> Option<Vec<SmbiosStructure>> {
+        let mut structures = Vec::new();
         let mut offset = 0usize;
-        while offset.checked_add(4)? <= table.len() {
-            let structure_type = table[offset];
-            let formatted_length = table[offset + 1] as usize;
-            if formatted_length < 4 || offset.checked_add(formatted_length)? > table.len() {
+
+        while offset < table.len() {
+            if table.len().checked_sub(offset)? < 4 {
                 return None;
             }
-            if structure_type == 127 {
-                break;
+
+            let structure_type = table[offset];
+            let formatted_length = table[offset + 1] as usize;
+            if formatted_length < 4 {
+                return None;
+            }
+            let formatted_end = offset.checked_add(formatted_length)?;
+            if formatted_end > table.len() {
+                return None;
             }
 
-            let strings_start = offset + formatted_length;
+            let strings_start = formatted_end;
             let strings_end = table[strings_start..]
                 .windows(2)
                 .position(|pair| pair == [0, 0])
                 .map(|position| strings_start + position)?;
-            if structure_type == wanted_type {
-                let strings: Vec<&[u8]> = if strings_end == strings_start {
-                    Vec::new()
-                } else {
-                    table[strings_start..strings_end]
-                        .split(|byte| *byte == 0)
-                        .collect()
-                };
-                return Some(
-                    indexes
-                        .iter()
-                        .map(|index| {
-                            let string_index =
-                                table.get(offset + *index).copied().unwrap_or(0) as usize;
-                            if string_index == 0 {
-                                String::new()
-                            } else {
-                                strings
-                                    .get(string_index - 1)
-                                    .map(|bytes| String::from_utf8_lossy(bytes).trim().to_string())
-                                    .unwrap_or_default()
-                            }
-                        })
-                        .collect(),
-                );
+
+            structures.push(SmbiosStructure {
+                structure_type,
+                offset,
+                formatted_length,
+                strings_start,
+                strings_end,
+            });
+
+            offset = strings_end.checked_add(2)?;
+            if structure_type == 127 {
+                return Some(structures);
             }
-            offset = strings_end + 2;
         }
-        None
+
+        Some(structures)
+    }
+
+    fn smbios_structure_strings(table: &[u8], structure: SmbiosStructure) -> Vec<&[u8]> {
+        if structure.strings_start == structure.strings_end {
+            Vec::new()
+        } else {
+            table[structure.strings_start..structure.strings_end]
+                .split(|byte| *byte == 0)
+                .collect()
+        }
+    }
+
+    fn smbios_strings_from_structure(
+        table: &[u8],
+        structure: SmbiosStructure,
+        indexes: &[usize],
+    ) -> Option<Vec<String>> {
+        let strings = smbios_structure_strings(table, structure);
+        indexes
+            .iter()
+            .map(|index| {
+                if *index >= structure.formatted_length {
+                    return None;
+                }
+                let string_index = table[structure.offset + *index] as usize;
+                if string_index == 0 {
+                    return Some(String::new());
+                }
+                strings
+                    .get(string_index - 1)
+                    .map(|bytes| String::from_utf8_lossy(bytes).trim().to_string())
+            })
+            .collect()
+    }
+
+    fn smbios_strings(table: &[u8], wanted_type: u8, indexes: &[usize]) -> Option<Vec<String>> {
+        let structures = smbios_structures(table)?;
+        let structure = structures
+            .into_iter()
+            .find(|structure| structure.structure_type == wanted_type)?;
+        smbios_strings_from_structure(table, structure, indexes)
+    }
+
+    /// Type 2 pode aparecer mais de uma vez. Seleciona explicitamente a estrutura
+    /// cujo Board Type (offset 0x0D) identifica uma placa-mãe (0x0A).
+    fn smbios_motherboard_strings(table: &[u8], indexes: &[usize]) -> Option<Vec<String>> {
+        const BASEBOARD_TYPE_OFFSET: usize = 0x0D;
+        const MOTHERBOARD: u8 = 0x0A;
+
+        let structures = smbios_structures(table)?;
+        let structure = structures.into_iter().find(|structure| {
+            structure.structure_type == 2
+                && structure.formatted_length > BASEBOARD_TYPE_OFFSET
+                && table[structure.offset + BASEBOARD_TYPE_OFFSET] == MOTHERBOARD
+        })?;
+        smbios_strings_from_structure(table, structure, indexes)
     }
 
     fn smbios_byte_field(table: &[u8], wanted_type: u8, field_offset: usize) -> Option<u8> {
-        let mut offset = 0usize;
-        while offset.checked_add(4)? <= table.len() {
-            let structure_type = table[offset];
-            let formatted_length = table[offset + 1] as usize;
-            if formatted_length < 4 || offset.checked_add(formatted_length)? > table.len() {
-                return None;
-            }
-            if structure_type == 127 {
-                break;
-            }
-            if structure_type == wanted_type {
-                return (field_offset < formatted_length).then(|| table[offset + field_offset]);
-            }
-            let strings_start = offset + formatted_length;
-            let strings_end = table[strings_start..]
-                .windows(2)
-                .position(|pair| pair == [0, 0])
-                .map(|position| strings_start + position)?;
-            offset = strings_end + 2;
-        }
-        None
+        let structures = smbios_structures(table)?;
+        let structure = structures
+            .into_iter()
+            .find(|structure| structure.structure_type == wanted_type)?;
+        (field_offset < structure.formatted_length)
+            .then(|| table[structure.offset + field_offset])
     }
 
     fn smbios_table() -> Option<Vec<u8>> {
@@ -552,6 +598,40 @@ mod windows {
                         value,
                         "kernel32!GetSystemFirmwareTable/SMBIOS",
                         &format!("Type {structure_type} string index field {field}"),
+                        at,
+                    )
+                }
+            })
+            .collect()
+    }
+
+    fn smbios_motherboard_string_values(
+        table: Option<&[u8]>,
+        indexes: &[usize],
+        at: &str,
+    ) -> Vec<Observed<String>> {
+        let Some(table) = table else {
+            return indexes
+                .iter()
+                .map(|_| unavailable(at, "Tabela SMBIOS indisponível."))
+                .collect();
+        };
+        let values = smbios_motherboard_strings(table, indexes).unwrap_or_default();
+        indexes
+            .iter()
+            .enumerate()
+            .map(|(index, field)| {
+                let value = values.get(index).cloned().unwrap_or_default();
+                if value.is_empty() || is_placeholder(&value) {
+                    unavailable(
+                        at,
+                        &format!("Campo da placa-mãe SMBIOS Type 2 ({field}) não informado ou sem estrutura Board Type 0x0A."),
+                    )
+                } else {
+                    observed(
+                        value,
+                        "kernel32!GetSystemFirmwareTable/SMBIOS",
+                        &format!("Type 2 motherboard string index field {field}"),
                         at,
                     )
                 }
@@ -1404,12 +1484,10 @@ mod windows {
         })?;
 
         let table = smbios_table();
-        let motherboard_fields = smbios_string_values(
+        let motherboard_fields = smbios_motherboard_string_values(
             table.as_deref(),
-            2,
             &[4, 5, 6, 7],
             &started_at,
-            "Tabela SMBIOS indisponível.",
         );
         let bios_fields = smbios_string_values(
             table.as_deref(),
@@ -1740,22 +1818,122 @@ mod windows {
             );
         }
 
+        fn append_smbios_test_structure(
+            table: &mut Vec<u8>,
+            structure_type: u8,
+            formatted_fields: &[u8],
+            strings: &[&[u8]],
+        ) {
+            table.push(structure_type);
+            table.push((4 + formatted_fields.len()) as u8);
+            table.extend_from_slice(&[0, 0]);
+            table.extend_from_slice(formatted_fields);
+            for value in strings {
+                table.extend_from_slice(value);
+                table.push(0);
+            }
+            table.push(0);
+        }
+
+        fn motherboard_test_fields(board_type: u8, indexes: [u8; 4]) -> Vec<u8> {
+            let mut fields = vec![0; 10];
+            fields[..4].copy_from_slice(&indexes);
+            fields[9] = board_type;
+            fields
+        }
+
         #[test]
-        fn smbios_type_2_resolves_motherboard_fields() {
-            let table = [
-                2, 8, 0, 0, 1, 2, 3, 4, b'A', b'C', b'M', b'E', 0, b'P', b'C', b'H', b'-', b'B',
-                b'5', b'5', b'0', b'M', 0, b'1', b'.', b'0', 0, b'S', b'N', b'1', b'2', b'3', 0, 0,
-                127, 4, 0, 0,
-            ];
+        fn smbios_type_2_selects_motherboard_among_multiple_baseboards() {
+            let mut table = Vec::new();
+            append_smbios_test_structure(
+                &mut table,
+                2,
+                &motherboard_test_fields(0x0B, [1, 2, 3, 4]),
+                &[b"ACME", b"Expansion Board", b"1.0", b"EXP-001"],
+            );
+            append_smbios_test_structure(
+                &mut table,
+                2,
+                &motherboard_test_fields(0x0A, [1, 2, 3, 4]),
+                &[b"PICHAU", b"PCH-B550M-CR", b"1.0", b"MB-123"],
+            );
+            append_smbios_test_structure(&mut table, 127, &[], &[]);
+
             assert_eq!(
-                smbios_strings(&table, 2, &[4, 5, 6, 7]).unwrap(),
+                smbios_motherboard_strings(&table, &[4, 5, 6, 7]).unwrap(),
                 vec![
-                    "ACME".to_string(),
-                    "PCH-B550M".to_string(),
+                    "PICHAU".to_string(),
+                    "PCH-B550M-CR".to_string(),
                     "1.0".to_string(),
-                    "SN123".to_string()
+                    "MB-123".to_string()
                 ]
             );
+        }
+
+        #[test]
+        fn smbios_type_2_does_not_assume_first_structure_is_motherboard() {
+            let mut table = Vec::new();
+            append_smbios_test_structure(
+                &mut table,
+                2,
+                &motherboard_test_fields(0x0B, [1, 2, 3, 4]),
+                &[b"Vendor", b"Other Board", b"1", b"OTHER"],
+            );
+            append_smbios_test_structure(&mut table, 127, &[], &[]);
+
+            assert!(smbios_motherboard_strings(&table, &[4, 5, 6, 7]).is_none());
+        }
+
+        #[test]
+        fn smbios_rejects_formatted_length_smaller_than_header() {
+            assert!(smbios_structures(&[2, 3, 0, 0]).is_none());
+        }
+
+        #[test]
+        fn smbios_rejects_truncated_formatted_structure() {
+            assert!(smbios_structures(&[2, 14, 0, 0, 1, 2, 3, 4]).is_none());
+        }
+
+        #[test]
+        fn smbios_rejects_missing_string_set_terminator() {
+            assert!(smbios_structures(&[1, 4, 0, 0, b'A', 0]).is_none());
+        }
+
+        #[test]
+        fn smbios_rejects_invalid_string_index() {
+            let mut table = Vec::new();
+            append_smbios_test_structure(
+                &mut table,
+                2,
+                &motherboard_test_fields(0x0A, [1, 9, 0, 0]),
+                &[b"Vendor"],
+            );
+            append_smbios_test_structure(&mut table, 127, &[], &[]);
+
+            assert!(smbios_motherboard_strings(&table, &[4, 5, 6, 7]).is_none());
+        }
+
+        #[test]
+        fn smbios_rejects_string_index_outside_formatted_area() {
+            let mut table = Vec::new();
+            append_smbios_test_structure(&mut table, 2, &[1, 2], &[b"Vendor"]);
+            append_smbios_test_structure(&mut table, 127, &[], &[]);
+
+            assert!(smbios_strings(&table, 2, &[7]).is_none());
+        }
+
+        #[test]
+        fn smbios_rejects_malformed_structure_after_matching_type() {
+            let mut table = Vec::new();
+            append_smbios_test_structure(
+                &mut table,
+                2,
+                &motherboard_test_fields(0x0A, [1, 2, 3, 4]),
+                &[b"ACME", b"Board", b"1", b"SN"],
+            );
+            table.extend_from_slice(&[1, 2, 0, 0]);
+
+            assert!(smbios_motherboard_strings(&table, &[4, 5, 6, 7]).is_none());
         }
 
         #[test]
