@@ -1699,7 +1699,7 @@ mod windows {
             .iter()
             .filter(|(kind, _, _)| *kind == 16)
             .filter_map(|(_, record, _)| smbios_u16(record, 0x0d))
-            .filter(|count| *count > 0 && *count != 0xffff)
+            .filter(|count| *count != 0xffff)
             .try_fold(0u32, |total, count| total.checked_add(count as u32));
 
         let modules: Vec<MemoryModuleInfo> = records
