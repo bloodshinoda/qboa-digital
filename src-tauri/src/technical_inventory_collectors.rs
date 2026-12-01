@@ -1510,8 +1510,9 @@ mod windows {
         match code {
             8 => MemoryFormFactor::Dimm,
             12 => MemoryFormFactor::Sodimm,
-            13 => MemoryFormFactor::MicroDimm,
-            14 => MemoryFormFactor::MiniDimm,
+            // SMBIOS define 13 como SRIMM e 14 como FB-DIMM; o contrato
+            // atual não possui variantes específicas para esses formatos.
+            13 | 14 => MemoryFormFactor::Unknown,
             10 => MemoryFormFactor::RowOfChips,
             0 | 1 => MemoryFormFactor::Unknown,
             _ => MemoryFormFactor::Unknown,
@@ -1549,7 +1550,12 @@ mod windows {
         strings: &[String],
         at: &str,
     ) -> Option<MemoryModuleInfo> {
-        let capacity = smbios_memory_capacity(record)?;
+        let encoded_size = smbios_u16(record, 0x0c)?;
+        // Size zero representa um slot vazio; 0xFFFF significa tamanho desconhecido.
+        if encoded_size == 0 {
+            return None;
+        }
+        let capacity = smbios_memory_capacity(record);
         let text = |offset: usize, member: &str| {
             smbios_record_string(record, strings, offset)
                 .map(|value| observed(value, "SMBIOS Type 17", member, at))
@@ -1584,7 +1590,9 @@ mod windows {
         Some(MemoryModuleInfo {
             locator: text(0x10, "DeviceLocator"),
             bank_label: text(0x11, "BankLocator"),
-            capacity_bytes: observed(capacity, "SMBIOS Type 17", "Size", at),
+            capacity_bytes: capacity
+                .map(|value| observed(value, "SMBIOS Type 17", "Size", at))
+                .unwrap_or_else(|| unavailable(at, "Capacidade do módulo não informada pelo firmware.")),
             manufacturer: text(0x17, "Manufacturer"),
             part_number: text(0x1a, "PartNumber"),
             memory_type,
