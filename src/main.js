@@ -888,6 +888,7 @@ async function loadCapabilityInventory(forceRefresh = false) {
   }
 
   button.disabled = true;
+  document.getElementById("capability-system").classList.add("is-refreshing");
   status.textContent = "Coletando evidências do Windows…";
   capabilityInventoryRequest = (async () => {
     try {
@@ -902,6 +903,7 @@ async function loadCapabilityInventory(forceRefresh = false) {
       document.getElementById("capability-warnings").replaceChildren();
     } finally {
       button.disabled = false;
+      document.getElementById("capability-system").classList.remove("is-refreshing");
       capabilityInventoryRequest = null;
     }
   })();
