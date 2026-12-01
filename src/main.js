@@ -52,6 +52,8 @@ let lastStorageActivityLogAt = 0;
 let gpuTestSessionSnapshot = null;
 let gpuTestSamples = [];
 let gpuInventorySnapshot = null;
+let capabilityInventoryCache = null;
+let capabilityInventoryRequest = null;
 const diagnosticActivityTargets = new Map();
 
 function diagnosticActivityTarget(reason) {
@@ -873,23 +875,38 @@ const capabilityStatusLabels = {
   not_applicable: "Não aplicável"
 };
 
-async function loadCapabilityInventory() {
+async function loadCapabilityInventory(forceRefresh = false) {
   const button = document.getElementById("capability-refresh-btn");
   const status = document.getElementById("capability-status");
+
+  if (capabilityInventoryRequest) return capabilityInventoryRequest;
+
+  if (capabilityInventoryCache && !forceRefresh) {
+    renderCapabilityInventory(capabilityInventoryCache);
+    status.textContent = `Inventário concluído: ${capabilityInventoryCache.capabilities.length} capacidades avaliadas. Resultado reutilizado nesta sessão; use Atualizar para consultar novamente.`;
+    return;
+  }
+
   button.disabled = true;
   status.textContent = "Coletando evidências do Windows…";
-  try {
-    const report = await Qboa.getCapabilityInventory();
-    renderCapabilityInventory(report);
-    status.textContent = `Inventário concluído: ${report.capabilities.length} capacidades avaliadas. A coleta não altera configurações.`;
-  } catch (error) {
-    status.textContent = `Não foi possível coletar o inventário: ${String(error)}`;
-    document.getElementById("capability-system").replaceChildren();
-    document.getElementById("capability-list").replaceChildren();
-    document.getElementById("capability-warnings").replaceChildren();
-  } finally {
-    button.disabled = false;
-  }
+  capabilityInventoryRequest = (async () => {
+    try {
+      const report = await Qboa.getCapabilityInventory();
+      capabilityInventoryCache = report;
+      renderCapabilityInventory(report);
+      status.textContent = `Inventário concluído: ${report.capabilities.length} capacidades avaliadas. A coleta não altera configurações.`;
+    } catch (error) {
+      status.textContent = `Não foi possível coletar o inventário: ${String(error)}`;
+      document.getElementById("capability-system").replaceChildren();
+      document.getElementById("capability-list").replaceChildren();
+      document.getElementById("capability-warnings").replaceChildren();
+    } finally {
+      button.disabled = false;
+      capabilityInventoryRequest = null;
+    }
+  })();
+
+  return capabilityInventoryRequest;
 }
 
 async function copyCapabilitySummary() {
@@ -4907,7 +4924,7 @@ async function registerEvents() {
 
   document.getElementById("copy-capability-summary").addEventListener("click", () => { void copyCapabilitySummary(); });
   document.getElementById("capability-refresh-btn").addEventListener("click", () => {
-    void loadCapabilityInventory();
+    void loadCapabilityInventory(true);
   });
 
   const serviceInventoryModal = document.getElementById("service-inventory-modal");
