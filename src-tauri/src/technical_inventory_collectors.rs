@@ -1,7 +1,7 @@
 //! Coletores nativos do Inventário Técnico Completo.
 //!
-//! Esta primeira etapa coleta somente Sistema e Equipamento. Não executa
-//! PowerShell, não altera o Windows e não depende do módulo Capacidades.
+//! As categorias são coletadas por APIs do Windows e estruturas SMBIOS.
+//! Não executa PowerShell, não altera o sistema e não depende de Capacidades.
 
 use crate::technical_inventory::{
     BiosInfo, CategoryCollection, CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind,
