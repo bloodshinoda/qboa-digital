@@ -1620,11 +1620,11 @@ mod windows {
         let voltage = smbios_u16(record, 0x26)
             .filter(|value| *value > 0 && *value != 0xffff)
             .map(u32::from);
-        let cas_latency = not_applicable(
+        let cas_latency = unavailable(
             at,
             "O SMBIOS Type 17 e as APIs nativas consultadas não fornecem timings CAS.",
         );
-        let xmp_expo = not_applicable(
+        let xmp_expo = unavailable(
             at,
             "Perfis XMP/EXPO exigem leitura específica do SPD; não são inferidos pelo inventário.",
         );
