@@ -2,7 +2,7 @@
 
 **Base:** `v3.3-dev`  
 **Baseline estática:** `docs/arquitetura/f0-baseline-3.3-dev/README.md`  
-**Status:** plano preparado; cenários abaixo ainda precisam ser ligados a testes executáveis e validados.
+**Status:** caracterização parcial. Auditoria estática refeita em `e183c1d261e426d2c87ed684bbc3e7d45b41ee85` (build #1024). C08 já possui três testes específicos; a matriz abaixo foi atualizada para distinguir cobertura existente de lacunas reais.
 
 ## Objetivo
 
@@ -29,6 +29,29 @@ Criar uma rede de segurança antes de mover responsabilidades para fora de `main
 | C15 | Serviços | Gerenciamento individual e aplicação de perfis permanecem APIs distintas; preservar preview, aplicação, restauração e undo. |
 | C16 | Inicialização | Splash, janela principal, foco e DevTools continuam funcionando; DevTools não deve ficar disponível em release. |
 
+## Estado observado na auditoria de 2026-11-30
+
+| ID | Evidência encontrada | Classificação atual |
+|---|---|---|
+| C01 | 52 handlers registrados; ainda falta teste de compatibilidade entre assinatura/argumentos e todos os invokes do frontend. | Parcial |
+| C02 | Há fluxo de execução assíncrona no backend; falta caracterização automatizada do aceite versus conclusão. | Pendente de caracterização |
+| C03 | IDs de tarefa/execução aparecem no contrato de eventos e cancelamento; falta matriz de correlação ponta a ponta. | Parcial |
+| C04 | Testes cobrem uso único, expiração e associação do token à tarefa. | Parcial — núcleo coberto |
+| C05 | Testes cobrem falha de ponto, decisão explícita e reutilização da preparação aprovada. | Parcial — falta integração do fluxo completo |
+| C06 | Testes cobrem exigência e autorização de ResetBase. | Parcial — falta validar fronteira de execução |
+| C07 | Testes cobrem rejeição de cancelamento de outra tarefa e de execução finalizada; falta cobertura integrada dos estados e processos. | Parcial |
+| C08 | Três testes existentes: início concorrente, operação em cancelamento e liberação após estado terminal. Ainda não comprovam todas as combinações entre sessões de hardware, armazenamento e limpeza. | Parcial — testes unitários existentes |
+| C09 | Runtime de processos permanece concentrado em `main.rs`; não foi localizada uma suíte de integração com doubles cobrindo o ciclo completo. | Pendente |
+| C10 | Canal `qboa-event` e envelope estão identificados; falta teste de compatibilidade de nomes, payloads e ordem relevante. | Parcial |
+| C11 | Listeners de RAM/CPU/GPU e benchmark de armazenamento estão identificados; falta teste de contrato dos payloads/snapshots. | Parcial |
+| C12 | Persistência de segurança e journal estão identificados; fixtures de compatibilidade e reinício ainda não foram confirmadas nesta auditoria. | Pendente de evidência |
+| C13 | Persistência separada de laudos de diagnóstico/hardware existe; faltam fixtures e testes de compatibilidade de históricos nesta matriz. | Parcial |
+| C14 | Há teste garantindo que tarefas de manutenção exigem preparação e diagnóstico preserva ciclo próprio. | Parcial — regra central coberta |
+| C15 | APIs distintas de serviços e perfis estão registradas; falta caracterização de preview/aplicar/restaurar/undo. | Pendente |
+| C16 | DevTools é condicionado à feature `devtools`; build #1024 validou variante de desenvolvimento, mas não executou a etapa de release sem DevTools. | Parcial |
+
+**Importante:** “Pendente” nesta tabela significa que a auditoria não encontrou evidência suficiente de caracterização automatizada; não significa necessariamente que a funcionalidade esteja ausente ou quebrada. Não repetir testes manuais já concluídos pelo usuário sem uma lacuna concreta.
+
 ## Como transformar a matriz em testes
 
 1. **Testes puros de contrato:** estados/transições, validação de tokens, classificação de resultado, serialização de envelopes e regras de progresso.
@@ -54,9 +77,9 @@ Criar uma rede de segurança antes de mover responsabilidades para fora de `main
 1. Mapear cada handler com assinatura e consumidores em `src/main.js`.
 2. Localizar e congelar fixtures de persistência e payloads JSON.
 3. Cobrir contratos puros ainda sem teste.
-4. Adicionar testes de concorrência determinísticos para o gate e sessões.
-5. Validar o fluxo de processos por adaptador/double e manter testes Windows para as particularidades do SO.
-6. Rodar a suíte completa no CI e só então marcar F0 como liberada.
+4. Completar C08 somente nas combinações ainda não cobertas entre gate global e sessões reais; preservar os três testes já existentes, sem reescrevê-los.
+5. Criar caracterização do Process Runtime por adaptador/double; manter testes Windows para as particularidades do SO.
+6. Cobrir os contratos sem evidência suficiente, rodar a suíte completa no CI e só então marcar F0 como liberada.
 
 ### F1 — extração de funções puras
 
