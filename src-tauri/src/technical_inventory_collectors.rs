@@ -2870,12 +2870,12 @@ mod windows {
             })
             .filter(|value| !value.is_empty());
 
-        let mut enumerated_paths = Vec::new();
+        let mut enumerated_paths: Vec<(String, &'static str)> = Vec::new();
         let enumeration_result = unsafe {
             EnumICMProfilesW(
                 device_context,
                 Some(collect_icm_profile_callback),
-                (&mut enumerated_paths as *mut Vec<String>) as isize,
+                (&mut enumerated_paths as *mut Vec<(String, &'static str)>) as isize,
             )
         };
 
@@ -2900,10 +2900,10 @@ mod windows {
                     at,
                     "EnumICMProfilesW falhou ao enumerar os perfis associados ao contexto do monitor.",
                 ),
-                association_scope: observed(
+                association_scope: identified(
                     DisplayColorProfileScope::EffectiveDeviceContext,
-                    "gdi32!CreateDCW",
-                    "effective_device_context",
+                    "QBoa Digital",
+                    "effective_device_context_semantics",
                     at,
                 ),
             };
@@ -2912,31 +2912,26 @@ mod windows {
         if let Some(default) = &default_path {
             if !enumerated_paths
                 .iter()
-                .any(|value| value.eq_ignore_ascii_case(default))
+                .any(|(value, _)| value.eq_ignore_ascii_case(default))
             {
-                enumerated_paths.push(default.clone());
+                enumerated_paths.push((default.clone(), "gdi32!GetICMProfileW"));
             }
         }
 
         let profiles = enumerated_paths
             .into_iter()
-            .map(|path| {
+            .map(|(path, provider)| {
                 let is_default = default_path
                     .as_ref()
                     .is_some_and(|default| default.eq_ignore_ascii_case(&path));
                 DisplayColorProfile {
                     format: observed(
                         display_color_profile_format(&path),
-                        "gdi32!EnumICMProfilesW",
+                        provider,
                         "profile_extension",
                         at,
                     ),
-                    path: observed(
-                        path,
-                        "gdi32!EnumICMProfilesW",
-                        "profile_path",
-                        at,
-                    ),
+                    path: observed(path, provider, "profile_path", at),
                     is_default: observed(
                         is_default,
                         "gdi32!GetICMProfileW",
@@ -2950,10 +2945,10 @@ mod windows {
         DisplayColorProfiles {
             default_profile,
             profiles: observed(profiles, "gdi32!EnumICMProfilesW", "associated_profiles", at),
-            association_scope: observed(
+            association_scope: identified(
                 DisplayColorProfileScope::EffectiveDeviceContext,
-                "gdi32!CreateDCW",
-                "effective_device_context",
+                "QBoa Digital",
+                "effective_device_context_semantics",
                 at,
             ),
         }
