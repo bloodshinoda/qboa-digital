@@ -2663,6 +2663,9 @@ mod windows {
             .then_some(value)
         }
 
+        std::thread::Builder::new()
+            .name("qboa-monitor-wmi".into())
+            .spawn(|| {
         let init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         let initialized_here = init.is_ok();
         if !initialized_here && init.0 != 0x80010106u32 as i32 {
@@ -2713,6 +2716,9 @@ mod windows {
             }
         }
         result
+            })
+            .and_then(|worker| worker.join().ok())
+            .unwrap_or_default()
     }
 
     pub(super) fn collect_display_category() -> Result<CategoryCollection<DisplayCategory>, String>
