@@ -2331,8 +2331,7 @@ mod windows {
         let mut mode: DevModeW = unsafe { std::mem::zeroed() };
         mode.size = std::mem::size_of::<DevModeW>() as u16;
         let device = wide(device_name);
-        let success =
-            unsafe { EnumDisplaySettingsExW(device.as_ptr(), u32::MAX, &mut mode, 0) };
+        let success = unsafe { EnumDisplaySettingsExW(device.as_ptr(), u32::MAX, &mut mode, 0) };
         if success == 0 || mode.pels_width == 0 || mode.pels_height == 0 {
             return unavailable(
                 at,
