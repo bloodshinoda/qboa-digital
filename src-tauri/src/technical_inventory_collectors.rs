@@ -2742,6 +2742,7 @@ mod windows {
         })?;
         let mut displays = Vec::new();
         let driver_map = monitor_driver_map();
+        let mut warnings = Vec::new();
         let mut adapter_index = 0;
         while let Some(adapter) = enumerate_display_devices(None, adapter_index) {
             adapter_index += 1;
@@ -2757,7 +2758,15 @@ mod windows {
                     continue;
                 }
                 let device_id = fixed_wide(&monitor.device_id);
-                let driver = driver_map.get(&normalize_pnp_device_id(&device_id));
+                let normalized_device_id = normalize_pnp_device_id(&device_id);
+                let driver = driver_map.get(&normalized_device_id);
+                if driver.is_none() {
+                    let wmi_ids = driver_map.keys().take(12).cloned().collect::<Vec<_>>().join(" | ");
+                    warnings.push(format!(
+                        "Diagnóstico temporário de driver de monitor: EnumDisplayDevicesW DeviceID={:?}; normalizado={:?}; entradas WMI Win32_PnPSignedDriver={}; IDs WMI (até 12)={:?}",
+                        device_id, normalized_device_id, driver_map.len(), wmi_ids
+                    ));
+                }
                 let driver_provider = driver
                     .and_then(|v| v.0.clone())
                     .map(|v| observed(v, "WMI/Win32_PnPSignedDriver", "DriverProviderName", &at))
@@ -2914,7 +2923,7 @@ mod windows {
             duration_ms: started.elapsed().as_millis().max(1).min(u64::MAX as u128) as u64,
             data: Some(DisplayCategory { displays }),
             issues: Vec::new(),
-            warnings: Vec::new(),
+            warnings,
         };
         collection.validate()?;
         Ok(collection)
