@@ -2812,6 +2812,11 @@ mod windows {
         1
     }
 
+    fn icm_enumeration_has_no_profiles(result: i32) -> bool {
+        // EnumICMProfilesW usa -1 para indicar que não há perfis enumeráveis.
+        result == -1
+    }
+
     fn display_color_profile_format(path: &str) -> DisplayColorProfileFormat {
         match path.rsplit_once('.').map(|(_, extension)| extension) {
             Some(extension) if extension.eq_ignore_ascii_case("icc") => {
@@ -2886,12 +2891,12 @@ mod windows {
                 )
             });
 
-        if enumeration_result < 0 {
+        if enumeration_result < 0 && !icm_enumeration_has_no_profiles(enumeration_result) {
             return DisplayColorProfiles {
                 default_profile,
                 profiles: unavailable(
                     at,
-                    "EnumICMProfilesW falhou ao enumerar os perfis associados ao contexto do monitor.",
+                    "EnumICMProfilesW retornou um erro inesperado ao enumerar os perfis associados ao contexto do monitor.",
                 ),
                 association_scope: identified(
                     DisplayColorProfileScope::EffectiveDeviceContext,
@@ -2902,13 +2907,20 @@ mod windows {
             };
         }
 
-        if let Some(default) = &default_path {
-            if !enumerated_paths
-                .iter()
-                .any(|(value, _)| value.eq_ignore_ascii_case(default))
-            {
-                enumerated_paths.push((default.clone(), "gdi32!GetICMProfileW"));
-            }
+        if enumeration_result == 0 {
+            return DisplayColorProfiles {
+                default_profile,
+                profiles: unavailable(
+                    at,
+                    "EnumICMProfilesW interrompeu a enumeração antes de concluí-la.",
+                ),
+                association_scope: identified(
+                    DisplayColorProfileScope::EffectiveDeviceContext,
+                    "QBoa Digital",
+                    "effective_device_context_semantics",
+                    at,
+                ),
+            };
         }
 
         let profiles = enumerated_paths
@@ -3672,6 +3684,13 @@ mod windows {
                 r"MONITOR\GSM579C\{4D36E96E-E325-11CE-BFC1-08002BE10318}\0000",
             )
             .is_none());
+        }
+
+        #[test]
+        fn icm_enumeration_minus_one_means_no_profiles_not_api_failure() {
+            assert!(icm_enumeration_has_no_profiles(-1));
+            assert!(!icm_enumeration_has_no_profiles(0));
+            assert!(!icm_enumeration_has_no_profiles(1));
         }
 
         #[test]
