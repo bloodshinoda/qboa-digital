@@ -2623,6 +2623,17 @@ mod windows {
             || is_placeholder(value)
     }
 
+    // Canonicaliza representações equivalentes do identificador PnP,
+    // preservando os componentes da instância para evitar associação ambígua.
+    fn normalize_pnp_device_id(value: &str) -> String {
+        value
+            .trim()
+            .trim_start_matches(r"\\?\")
+            .replace('#', r"\")
+            .replace('/', r"\")
+            .to_ascii_uppercase()
+    }
+
     fn edid_serial(edid: &[u8]) -> Option<String> {
         if edid.len() < 128 {
             return None;
@@ -2661,17 +2672,6 @@ mod windows {
                 && !value.eq_ignore_ascii_case("unknown")
                 && !value.eq_ignore_ascii_case("not supported"))
             .then_some(value)
-        }
-
-        // Canonicaliza representações equivalentes do identificador PnP,
-        // preservando os componentes da instância para evitar associação ambígua.
-        fn normalize_pnp_device_id(value: &str) -> String {
-            value
-                .trim()
-                .trim_start_matches(r"\\?\")
-                .replace('#', r"\")
-                .replace('/', r"\")
-                .to_ascii_uppercase()
         }
 
         std::thread::Builder::new()
