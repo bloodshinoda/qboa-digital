@@ -1098,11 +1098,44 @@ pub struct DisplayInfo {
     pub is_primary: Observed<bool>,
     pub current_mode: Observed<DisplayMode>,
     pub native_mode: Observed<DisplayMode>,
+    /// Perfis ICC/ICM efetivamente associados ao contexto de dispositivo deste monitor.
+    pub color_profiles: DisplayColorProfiles,
     /// Driver associado ao dispositivo PnP do monitor; não é o driver do adaptador gráfico.
     pub driver_provider: Observed<String>,
     pub driver_version: Observed<String>,
     pub driver_date: Observed<String>,
     pub driver_inf: Observed<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct DisplayColorProfiles {
+    /// Perfil padrão retornado por GetICMProfileW; não é inferido pela ordem da enumeração.
+    pub default_profile: Observed<String>,
+    /// Lista efetiva retornada por EnumICMProfilesW, incluindo o padrão se omitido pela API.
+    pub profiles: Observed<Vec<DisplayColorProfile>>,
+    /// O contexto GDI expõe a associação efetiva, mas não separa origem por usuário/sistema.
+    pub association_scope: Observed<DisplayColorProfileScope>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct DisplayColorProfile {
+    pub path: Observed<String>,
+    pub format: Observed<DisplayColorProfileFormat>,
+    pub is_default: Observed<bool>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DisplayColorProfileFormat {
+    Icc,
+    Icm,
+    Unknown,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DisplayColorProfileScope {
+    EffectiveDeviceContext,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
