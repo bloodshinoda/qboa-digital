@@ -2382,8 +2382,7 @@ mod windows {
                     edid_product_code: product,
                     serial_number,
                     connection_type: observed(
-                        if device_id.starts_with("DISPLAY\\")
-                            || device_id.starts_with("MONITOR\\")
+                        if device_id.starts_with("DISPLAY\\") || device_id.starts_with("MONITOR\\")
                         {
                             "Display".to_string()
                         } else {
