@@ -3471,11 +3471,11 @@ mod windows {
             drivers.insert(
                 r"DISPLAY\DELA123\5&F4189D0&0&UID264".to_string(),
                 (
-                        Some("Microsoft".into()),
-                        None,
-                        None,
-                        Some("monitor.inf".into()),
-                    ),
+                    Some("Microsoft".into()),
+                    None,
+                    None,
+                    Some("monitor.inf".into()),
+                ),
             );
 
             assert!(find_monitor_driver(
