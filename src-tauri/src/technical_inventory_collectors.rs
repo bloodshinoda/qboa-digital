@@ -3449,7 +3449,12 @@ mod windows {
             for instance in ["INSTANCE_A", "INSTANCE_B"] {
                 drivers.insert(
                     format!(r"DISPLAY\GSM579C\{instance}"),
-                    (Some("Microsoft".into()), None, None, Some("monitor.inf".into())),
+                    (
+                        Some("Microsoft".into()),
+                        None,
+                        None,
+                        Some("monitor.inf".into()),
+                    ),
                 );
             }
 
@@ -3465,7 +3470,12 @@ mod windows {
             let mut drivers = std::collections::HashMap::new();
             drivers.insert(
                 r"DISPLAY\DELA123\5&F4189D0&0&UID264".to_string(),
-                (Some("Microsoft".into()), None, None, Some("monitor.inf".into())),
+                (
+                        Some("Microsoft".into()),
+                        None,
+                        None,
+                        Some("monitor.inf".into()),
+                    ),
             );
 
             assert!(find_monitor_driver(
