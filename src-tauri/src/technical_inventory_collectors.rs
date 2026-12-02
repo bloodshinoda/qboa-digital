@@ -2417,9 +2417,7 @@ mod windows {
     }
 
     fn edid_product_name(edid: &[u8]) -> Option<String> {
-        if edid.len() < 128
-            || edid[..8] != [0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0]
-        {
+        if edid.len() < 128 || edid[..8] != [0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0] {
             return None;
         }
 
@@ -2436,7 +2434,9 @@ mod windows {
                 .trim()
                 .to_string();
             if !text.is_empty()
-                && text.chars().all(|character| character.is_ascii_graphic() || character == ' ')
+                && text
+                    .chars()
+                    .all(|character| character.is_ascii_graphic() || character == ' ')
                 && !is_placeholder(&text)
             {
                 return Some(text);
