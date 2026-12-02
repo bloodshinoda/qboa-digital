@@ -2802,12 +2802,13 @@ mod windows {
         .trim()
         .to_string();
         if !value.is_empty() {
-            let profiles = unsafe { &mut *(parameter as *mut Vec<String>) };
+            let profiles =
+                unsafe { &mut *(parameter as *mut Vec<(String, &'static str)>) };
             if !profiles
                 .iter()
-                .any(|existing| existing.eq_ignore_ascii_case(&value))
+                .any(|(existing, _)| existing.eq_ignore_ascii_case(&value))
             {
-                profiles.push(value);
+                profiles.push((value, "gdi32!EnumICMProfilesW"));
             }
         }
         1
