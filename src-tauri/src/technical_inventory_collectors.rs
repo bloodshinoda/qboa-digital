@@ -5,6 +5,7 @@
 
 use crate::technical_inventory::{
     BiosInfo, CategoryCollection, CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind,
+    GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo,
     FirmwareCategory, FirmwareMode, InventoryConfidence, InventoryIssue, InventorySource,
     InventoryValueState, MachineIdentity, MemoryCategory, MemoryFormFactor, MemoryModuleInfo,
     MemoryTechnology, MotherboardInfo, Observed, OsArchitecture, ProcessorInfo, Sensitive,
@@ -1768,6 +1769,146 @@ mod windows {
             data: Some(data),
             issues: Vec::<InventoryIssue>::new(),
             warnings,
+        };
+        collection.validate()?;
+        Ok(collection)
+    }
+
+    pub(super) fn collect_gpu_category() -> Result<CategoryCollection<GpuCategory>, String> {
+        use ::windows::core::{w, BSTR, PCWSTR};
+        use ::windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize,
+            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL,
+            RPC_C_IMP_LEVEL_IMPERSONATE,
+        };
+        use ::windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
+        use ::windows::Win32::System::Variant::VARIANT;
+        use ::windows::Win32::System::Wmi::{
+            IEnumWbemClassObject, IWbemClassObject, IWbemLocator, WbemLocator,
+            WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE,
+        };
+
+        fn property_string(object: &IWbemClassObject, name: PCWSTR) -> Option<String> {
+            let mut value = VARIANT::default();
+            unsafe { object.Get(name, 0, &mut value, None, None) }.ok()?;
+            let value = BSTR::try_from(&value).ok()?.to_string().trim().to_string();
+            (!value.is_empty()
+                && !value.eq_ignore_ascii_case("not supported")
+                && !value.eq_ignore_ascii_case("unknown")).then_some(value)
+        }
+
+        let started = Instant::now();
+        let started_at = now_utc().ok_or_else(|| {
+            "Não foi possível obter o horário UTC para iniciar a coleta de GPU.".to_string()
+        })?;
+        let init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let initialized_here = init.is_ok();
+        if !initialized_here && init.0 != 0x80010106u32 as i32 {
+            return Err(format!("Falha ao inicializar COM para consultar adaptadores de vídeo: {init:?}"));
+        }
+
+        let result = (|| -> Result<Vec<GpuAdapterInfo>, String> {
+            let locator: IWbemLocator =
+                unsafe { CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER) }
+                    .map_err(|error| format!("CoCreateInstance(WbemLocator): {error}"))?;
+            let namespace = BSTR::from("ROOT\\CIMV2");
+            let empty = BSTR::new();
+            let services = unsafe {
+                locator.ConnectServer(&namespace, &empty, &empty, &empty, 0, &empty, None)
+            }.map_err(|error| format!("ConnectServer(Win32_VideoController): {error}"))?;
+            unsafe {
+                CoSetProxyBlanket(
+                    &services, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, None,
+                    RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE,
+                )
+            }.map_err(|error| format!("CoSetProxyBlanket(Win32_VideoController): {error}"))?;
+
+            let language = BSTR::from("WQL");
+            let query = BSTR::from(
+                "SELECT Name, AdapterCompatibility, PNPDeviceID, DriverProviderName, DriverVersion, DriverDate FROM Win32_VideoController",
+            );
+            let enumerator: IEnumWbemClassObject = unsafe {
+                services.ExecQuery(
+                    &language, &query,
+                    WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, None,
+                )
+            }.map_err(|error| format!("ExecQuery(Win32_VideoController): {error}"))?;
+
+            let mut adapters = Vec::new();
+            loop {
+                let mut objects = [None];
+                let mut returned = 0;
+                let status = unsafe { enumerator.Next(WBEM_INFINITE, &mut objects, &mut returned) };
+                if status.is_err() {
+                    return Err(format!("IEnumWbemClassObject::Next(Win32_VideoController): {status:?}"));
+                }
+                if returned == 0 { break; }
+                let Some(object) = objects[0].as_ref() else { continue };
+
+                let name = property_string(object, w!("Name"))
+                    .map(|v| observed(v, "WMI/Win32_VideoController", "Name", &started_at))
+                    .unwrap_or_else(|| unavailable(&started_at, "O adaptador não informou o nome."));
+                let vendor = property_string(object, w!("AdapterCompatibility"))
+                    .map(|v| observed(v, "WMI/Win32_VideoController", "AdapterCompatibility", &started_at))
+                    .unwrap_or_else(|| unavailable(&started_at, "O provedor WMI não informou a compatibilidade/fabricante."));
+                let pnp = property_string(object, w!("PNPDeviceID"));
+                let device_id = pnp.as_deref().and_then(|id| {
+                    id.split('\\').find_map(|part| {
+                        let upper = part.to_ascii_uppercase();
+                        upper.strip_prefix("DEV_").map(|v| v.chars().take_while(|c| c.is_ascii_hexdigit()).collect::<String>())
+                    })
+                }).filter(|v| !v.is_empty())
+                    .map(|v| observed(v, "WMI/Win32_VideoController", "PNPDeviceID", &started_at))
+                    .unwrap_or_else(|| unavailable(&started_at, "Device ID não pôde ser extraído do identificador PnP."));
+                let pnp_device_id = pnp
+                    .map(|value| observed(Sensitive { value, classification: SensitiveDataKind::HardwareSerial }, "WMI/Win32_VideoController", "PNPDeviceID", &started_at))
+                    .unwrap_or_else(|| unavailable(&started_at, "O adaptador não informou PNPDeviceID."));
+                let driver_provider = property_string(object, w!("DriverProviderName"))
+                    .map(|v| observed(v, "WMI/Win32_VideoController", "DriverProviderName", &started_at))
+                    .unwrap_or_else(|| unavailable(&started_at, "O driver não informou o provedor."));
+                let driver_version = property_string(object, w!("DriverVersion"))
+                    .map(|v| observed(v, "WMI/Win32_VideoController", "DriverVersion", &started_at))
+                    .unwrap_or_else(|| unavailable(&started_at, "O driver não informou a versão."));
+                let driver_date = property_string(object, w!("DriverDate"))
+                    .and_then(|v| {
+                        let date = v.get(..8)?;
+                        (date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()))
+                            .then(|| format!("{}-{}-{}", &date[..4], &date[4..6], &date[6..8]))
+                    })
+                    .map(|v| observed(v, "WMI/Win32_VideoController", "DriverDate", &started_at))
+                    .unwrap_or_else(|| unavailable(&started_at, "A data do driver não foi informada em formato WMI válido."));
+
+                adapters.push(GpuAdapterInfo {
+                    name, vendor, device_id, pnp_device_id,
+                    adapter_kind: unavailable(&started_at, "Classificação integrada/dedicada/virtual ficará para uma etapa posterior."),
+                    driver_provider, driver_version, driver_date,
+                    dedicated_memory_bytes: unavailable(&started_at, "Memória dedicada fora do escopo desta etapa."),
+                    shared_memory_bytes: unavailable(&started_at, "Memória compartilhada fora do escopo desta etapa."),
+                    is_primary: unavailable(&started_at, "Adaptador primário fora do escopo desta etapa."),
+                    active_outputs: unavailable(&started_at, "Saídas ativas fora do escopo desta etapa."),
+                });
+            }
+            Ok(adapters)
+        })();
+
+        if initialized_here { unsafe { CoUninitialize() }; }
+        let adapters = result?;
+        if adapters.is_empty() {
+            return Err("WMI não retornou adaptadores em Win32_VideoController.".into());
+        }
+        let data = GpuCategory {
+            adapters,
+            graphics_apis: Vec::<GraphicsApiInfo>::new(),
+        };
+        let finished_at = now_utc().unwrap_or_else(|| started_at.clone());
+        let collection = CategoryCollection {
+            state: InventoryValueState::Available,
+            started_at,
+            finished_at,
+            duration_ms: started.elapsed().as_millis().max(1).min(u64::MAX as u128) as u64,
+            data: Some(data),
+            issues: Vec::<InventoryIssue>::new(),
+            warnings: vec!["Coleta inicial: adaptadores e dados básicos do driver; memória, classificação, saídas e APIs gráficas ainda não implementadas.".into()],
         };
         collection.validate()?;
         Ok(collection)
