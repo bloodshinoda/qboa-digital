@@ -2250,9 +2250,19 @@ mod windows {
         (unsafe { EnumDisplayDevicesW(pointer, index, &mut result, 0) } != 0).then_some(result)
     }
 
+    fn monitor_registry_device_id(device_id: &str) -> String {
+        let normalized = device_id.replace('/', r"\\");
+        if let Some(rest) = normalized.strip_prefix("MONITOR\\") {
+            format!("DISPLAY\\{rest}")
+        } else {
+            normalized
+        }
+    }
+
     fn read_monitor_edid(device_id: &str) -> Option<Vec<u8>> {
+        let registry_device_id = monitor_registry_device_id(device_id);
         let mut path = String::from(r"SYSTEM\CurrentControlSet\Enum\");
-        path.push_str(&device_id.replace('/', r"\"));
+        path.push_str(&registry_device_id);
         path.push_str(r"\Device Parameters");
         let path = wide(&path);
         let name = wide("EDID");
@@ -2372,7 +2382,7 @@ mod windows {
                     edid_product_code: product,
                     serial_number,
                     connection_type: observed(
-                        if device_id.starts_with("DISPLAY\\") {
+                        if device_id.starts_with("DISPLAY\\") || device_id.starts_with("MONITOR\\") {
                             "Display".to_string()
                         } else {
                             "Unknown".to_string()
