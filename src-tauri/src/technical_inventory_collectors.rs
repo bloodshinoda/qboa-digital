@@ -2631,7 +2631,15 @@ mod windows {
         (serial != 0 && serial != u32::MAX).then(|| serial.to_string())
     }
 
-    fn monitor_driver_map() -> std::collections::HashMap<String, (Option<String>, Option<String>, Option<String>, Option<String>)> {
+    fn monitor_driver_map() -> std::collections::HashMap<
+        String,
+        (
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ),
+    > {
         use ::windows::core::{BSTR, PCWSTR};
         use ::windows::Win32::System::Com::{
             CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize,
@@ -2649,8 +2657,10 @@ mod windows {
             let mut value = VARIANT::default();
             unsafe { object.Get(name, 0, &mut value, None, None) }.ok()?;
             let value = BSTR::try_from(&value).ok()?.to_string().trim().to_string();
-            (!value.is_empty() && !value.eq_ignore_ascii_case("unknown")
-                && !value.eq_ignore_ascii_case("not supported")).then_some(value)
+            (!value.is_empty()
+                && !value.eq_ignore_ascii_case("unknown")
+                && !value.eq_ignore_ascii_case("not supported"))
+            .then_some(value)
         }
 
         let init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
