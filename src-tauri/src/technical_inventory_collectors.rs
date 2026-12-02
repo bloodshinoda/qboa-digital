@@ -5,8 +5,8 @@
 
 use crate::technical_inventory::{
     BiosInfo, CategoryCollection, CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind,
-    GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo,
-    FirmwareCategory, FirmwareMode, InventoryConfidence, InventoryIssue, InventorySource,
+    FirmwareCategory, FirmwareMode, GpuAdapterInfo, GpuAdapterKind, GpuCategory,
+    GraphicsApiInfo, InventoryConfidence, InventoryIssue, InventorySource,
     InventoryValueState, MachineIdentity, MemoryCategory, MemoryFormFactor, MemoryModuleInfo,
     MemoryTechnology, MotherboardInfo, Observed, OsArchitecture, ProcessorInfo, Sensitive,
     SensitiveDataKind, SystemCategory, TpmInfo,
@@ -751,9 +751,8 @@ mod windows {
     fn collect_tpm(at: &str) -> (TpmInfo, Option<String>) {
         use ::windows::core::{w, BSTR, PCWSTR};
         use ::windows::Win32::System::Com::{
-            CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize,
-            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL,
-            RPC_C_IMP_LEVEL_IMPERSONATE,
+            CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize, CLSCTX_INPROC_SERVER,
+            COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
         };
         use ::windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
         use ::windows::Win32::System::Variant::VARIANT;
@@ -1784,8 +1783,8 @@ mod windows {
         use ::windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
         use ::windows::Win32::System::Variant::VARIANT;
         use ::windows::Win32::System::Wmi::{
-            IEnumWbemClassObject, IWbemClassObject, IWbemLocator, WbemLocator,
-            WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE,
+            IEnumWbemClassObject, IWbemClassObject, IWbemLocator, WbemLocator, WBEM_FLAG_FORWARD_ONLY,
+            WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE,
         };
 
         fn property_string(object: &IWbemClassObject, name: PCWSTR) -> Option<String> {
