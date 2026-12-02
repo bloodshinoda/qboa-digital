@@ -2764,8 +2764,8 @@ mod windows {
                     let monitor_candidates = driver_map
                         .iter()
                         .filter(|(id, _)| {
-                            id.starts_with("MONITOR\\\\")
-                                || id.starts_with("DISPLAY\\\\")
+                            id.starts_with("MONITOR\\")
+                                || id.starts_with("DISPLAY\\")
                         })
                         .map(|(id, fields)| {
                             format!(
