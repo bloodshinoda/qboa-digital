@@ -2796,14 +2796,12 @@ mod windows {
         if length == 0 || length == 32_768 {
             return 1;
         }
-        let value = String::from_utf16_lossy(unsafe {
-            std::slice::from_raw_parts(filename, length)
-        })
-        .trim()
-        .to_string();
+        let value =
+            String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(filename, length) })
+                .trim()
+                .to_string();
         if !value.is_empty() {
-            let profiles =
-                unsafe { &mut *(parameter as *mut Vec<(String, &'static str)>) };
+            let profiles = unsafe { &mut *(parameter as *mut Vec<(String, &'static str)>) };
             if !profiles
                 .iter()
                 .any(|(existing, _)| existing.eq_ignore_ascii_case(&value))
@@ -2829,14 +2827,8 @@ mod windows {
     fn collect_display_color_profiles(device_name: &str, at: &str) -> DisplayColorProfiles {
         let driver = wide("DISPLAY");
         let device = wide(device_name);
-        let device_context = unsafe {
-            CreateDCW(
-                driver.as_ptr(),
-                device.as_ptr(),
-                ptr::null(),
-                ptr::null(),
-            )
-        };
+        let device_context =
+            unsafe { CreateDCW(driver.as_ptr(), device.as_ptr(), ptr::null(), ptr::null()) };
         if device_context == 0 {
             let note = format!(
                 "Não foi possível abrir o contexto GDI do monitor para consultar perfis ICC/ICM (dispositivo: {device_name})."
@@ -2945,7 +2937,12 @@ mod windows {
 
         DisplayColorProfiles {
             default_profile,
-            profiles: observed(profiles, "gdi32!EnumICMProfilesW", "associated_profiles", at),
+            profiles: observed(
+                profiles,
+                "gdi32!EnumICMProfilesW",
+                "associated_profiles",
+                at,
+            ),
             association_scope: identified(
                 DisplayColorProfileScope::EffectiveDeviceContext,
                 "QBoa Digital",
@@ -3680,7 +3677,9 @@ mod windows {
         #[test]
         fn icm_profile_format_is_detected_from_extension_case_insensitively() {
             assert_eq!(
-                display_color_profile_format(r"C:\Windows\System32\spool\drivers\color\sRGB Color Space Profile.icc"),
+                display_color_profile_format(
+                    r"C:\Windows\System32\spool\drivers\color\sRGB Color Space Profile.icc"
+                ),
                 DisplayColorProfileFormat::Icc
             );
             assert_eq!(
