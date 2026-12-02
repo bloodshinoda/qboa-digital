@@ -3155,6 +3155,17 @@ fn get_technical_inventory_gpu_snapshot() -> Result<TechnicalInventoryGpuSnapsho
 }
 
 #[derive(Clone, Serialize)]
+struct TechnicalInventoryDisplaySnapshot {
+    displays: technical_inventory::CategoryCollection<technical_inventory::DisplayCategory>,
+}
+
+#[tauri::command]
+fn get_technical_inventory_display_snapshot() -> Result<TechnicalInventoryDisplaySnapshot, String> {
+    let displays = technical_inventory_collectors::collect_display_category()?;
+    Ok(TechnicalInventoryDisplaySnapshot { displays })
+}
+
+#[derive(Clone, Serialize)]
 struct TechnicalInventoryStorageSnapshot {
     storage: technical_inventory::CategoryCollection<technical_inventory::StorageCategory>,
 }
@@ -3680,6 +3691,7 @@ fn main() {
             get_technical_inventory_cpu_snapshot,
             get_technical_inventory_memory_snapshot,
             get_technical_inventory_gpu_snapshot,
+            get_technical_inventory_display_snapshot,
             get_technical_inventory_storage_snapshot,
             get_storage_integrity_candidates,
             run_storage_integrity_check,
