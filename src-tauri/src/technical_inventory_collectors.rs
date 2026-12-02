@@ -2579,6 +2579,16 @@ pub(crate) fn collect_firmware_category() -> Result<CategoryCollection<FirmwareC
     windows::collect_firmware_category()
 }
 
+#[cfg(target_os = "windows")]
+pub(crate) fn collect_gpu_category() -> Result<CategoryCollection<GpuCategory>, String> {
+    windows::collect_gpu_category()
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn collect_gpu_category() -> Result<CategoryCollection<GpuCategory>, String> {
+    Err("O Inventário Técnico está disponível somente no Windows.".into())
+}
+
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn collect_firmware_category() -> Result<CategoryCollection<FirmwareCategory>, String> {
     Err("O Inventário Técnico está disponível somente no Windows.".into())
