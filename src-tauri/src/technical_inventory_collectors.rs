@@ -2259,12 +2259,12 @@ mod windows {
         }
     }
 
-    fn read_monitor_edid(device_id: &str) -> Option<Vec<u8>> {
+    fn read_monitor_edid(device_id: &str) -> Result<Vec<u8>, (u32, String)> {
         let registry_device_id = monitor_registry_device_id(device_id);
-        let mut path = String::from(r"SYSTEM\CurrentControlSet\Enum\");
-        path.push_str(&registry_device_id);
-        path.push_str(r"\Device Parameters");
-        let path = wide(&path);
+        let mut registry_path = String::from(r"SYSTEM\CurrentControlSet\Enum\");
+        registry_path.push_str(&registry_device_id);
+        registry_path.push_str(r"\Device Parameters");
+        let path = wide(&registry_path);
         let name = wide("EDID");
         let mut bytes = vec![0u8; 4096];
         let mut size = bytes.len() as u32;
@@ -2280,11 +2280,29 @@ mod windows {
                 &mut size,
             )
         };
-        if result != 0 || size < 128 || size as usize > bytes.len() {
-            return None;
+        if result != 0 {
+            return Err((result as u32, registry_path));
+        }
+        if size < 128 || size as usize > bytes.len() {
+            return Err((13, registry_path));
         }
         bytes.truncate(size as usize);
-        Some(bytes)
+        Ok(bytes)
+    }
+
+    fn unavailable_edid<T>(at: &str, note: &str, error: &(u32, String)) -> Observed<T> {
+        Observed {
+            value: None,
+            state: InventoryValueState::Unavailable,
+            confidence: InventoryConfidence::Unavailable,
+            source: Some(InventorySource {
+                provider: format!("advapi32!RegGetValueW HKLM\\\\{}", error.1),
+                member: "EDID".into(),
+                native_code: Some(format!("Win32 {}", error.0)),
+            }),
+            collected_at: at.into(),
+            note: Some(note.into()),
+        }
     }
 
     fn edid_manufacturer(edid: &[u8]) -> Option<String> {
@@ -2337,22 +2355,32 @@ mod windows {
                     continue;
                 }
                 let device_id = fixed_wide(&monitor.device_id);
-                let edid = read_monitor_edid(&device_id);
+                let edid_result = read_monitor_edid(&device_id);
+                let edid = edid_result.as_ref().ok();
                 let manufacturer = edid
-                    .as_deref()
-                    .and_then(edid_manufacturer)
-                    .map(|v| observed(v, "Windows EDID", "manufacturer", &at))
-                    .unwrap_or_else(|| unavailable(&at, "Fabricante não identificado no EDID."));
+                    .and_then(|bytes| edid_manufacturer(bytes))
+                    .map(|value| observed(value, "Windows EDID", "manufacturer", &at))
+                    .unwrap_or_else(|| match &edid_result {
+                        Err(error) => unavailable_edid(
+                            &at,
+                            "Falha ao consultar o EDID no Registro do Windows.",
+                            error,
+                        ),
+                        Ok(_) => unavailable(&at, "Fabricante não identificado no EDID."),
+                    });
                 let product = edid
-                    .as_deref()
-                    .and_then(edid_product_code)
-                    .map(|v| observed(v, "Windows EDID", "product_code", &at))
-                    .unwrap_or_else(|| {
-                        unavailable(&at, "Código de produto não disponível no EDID.")
+                    .and_then(|bytes| edid_product_code(bytes))
+                    .map(|value| observed(value, "Windows EDID", "product_code", &at))
+                    .unwrap_or_else(|| match &edid_result {
+                        Err(error) => unavailable_edid(
+                            &at,
+                            "Falha ao consultar o EDID no Registro do Windows.",
+                            error,
+                        ),
+                        Ok(_) => unavailable(&at, "Código de produto não disponível no EDID."),
                     });
                 let serial_number = edid
-                    .as_deref()
-                    .and_then(edid_serial)
+                    .and_then(|bytes| edid_serial(bytes))
                     .map(|value| {
                         observed(
                             Sensitive {
@@ -2364,7 +2392,14 @@ mod windows {
                             &at,
                         )
                     })
-                    .unwrap_or_else(|| unavailable(&at, "Número de série não disponível no EDID."));
+                    .unwrap_or_else(|| match &edid_result {
+                        Err(error) => unavailable_edid(
+                            &at,
+                            "Falha ao consultar o EDID no Registro do Windows.",
+                            error,
+                        ),
+                        Ok(_) => unavailable(&at, "Número de série não disponível no EDID."),
+                    });
                 let friendly_name = fixed_wide(&monitor.device_string);
                 displays.push(DisplayInfo {
                     manufacturer,
