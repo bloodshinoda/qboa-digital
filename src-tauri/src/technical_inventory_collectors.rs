@@ -2761,7 +2761,12 @@ mod windows {
                 let normalized_device_id = normalize_pnp_device_id(&device_id);
                 let driver = driver_map.get(&normalized_device_id);
                 if driver.is_none() {
-                    let wmi_ids = driver_map.keys().take(12).cloned().collect::<Vec<_>>().join(" | ");
+                    let wmi_ids = driver_map
+                        .keys()
+                        .take(12)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(" | ");
                     warnings.push(format!(
                         "Diagnóstico temporário de driver de monitor: EnumDisplayDevicesW DeviceID={:?}; normalizado={:?}; entradas WMI Win32_PnPSignedDriver={}; IDs WMI (até 12)={:?}",
                         device_id, normalized_device_id, driver_map.len(), wmi_ids
