@@ -3422,7 +3422,7 @@ mod windows {
         fn monitor_driver_association_matches_display_and_monitor_hardware_ids() {
             let mut drivers = std::collections::HashMap::new();
             drivers.insert(
-                r"DISPLAY\\GSM579C\\5&F4189D0&0&UID264".to_string(),
+                r"DISPLAY\GSM579C\5&F4189D0&0&UID264".to_string(),
                 (
                     Some("Microsoft".to_string()),
                     Some("10.0.26100.9818".to_string()),
@@ -3433,7 +3433,7 @@ mod windows {
 
             let driver = find_monitor_driver(
                 &drivers,
-                r"MONITOR\\GSM579C\\{4D36E96E-E325-11CE-BFC1-08002BE10318}\\0000",
+                r"MONITOR\GSM579C\{4D36E96E-E325-11CE-BFC1-08002BE10318}\0000",
             )
             .expect("deve associar pelo identificador de hardware único");
 
@@ -3448,14 +3448,14 @@ mod windows {
             let mut drivers = std::collections::HashMap::new();
             for instance in ["INSTANCE_A", "INSTANCE_B"] {
                 drivers.insert(
-                    format!(r"DISPLAY\\GSM579C\\{instance}"),
+                    format!(r"DISPLAY\GSM579C\{instance}"),
                     (Some("Microsoft".into()), None, None, Some("monitor.inf".into())),
                 );
             }
 
             assert!(find_monitor_driver(
                 &drivers,
-                r"MONITOR\\GSM579C\\{4D36E96E-E325-11CE-BFC1-08002BE10318}\\0000",
+                r"MONITOR\GSM579C\{4D36E96E-E325-11CE-BFC1-08002BE10318}\0000",
             )
             .is_none());
         }
@@ -3464,13 +3464,13 @@ mod windows {
         fn monitor_driver_association_does_not_match_other_hardware_ids() {
             let mut drivers = std::collections::HashMap::new();
             drivers.insert(
-                r"DISPLAY\\DELA123\\5&F4189D0&0&UID264".to_string(),
+                r"DISPLAY\DELA123\5&F4189D0&0&UID264".to_string(),
                 (Some("Microsoft".into()), None, None, Some("monitor.inf".into())),
             );
 
             assert!(find_monitor_driver(
                 &drivers,
-                r"MONITOR\\GSM579C\\{4D36E96E-E325-11CE-BFC1-08002BE10318}\\0000",
+                r"MONITOR\GSM579C\{4D36E96E-E325-11CE-BFC1-08002BE10318}\0000",
             )
             .is_none());
         }
