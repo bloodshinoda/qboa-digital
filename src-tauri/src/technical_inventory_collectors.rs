@@ -2749,7 +2749,7 @@ mod windows {
                         &at,
                     ),
                     current_mode: current_display_mode(&adapter_name, &at),
-                    native_mode: native_display_mode(edid, &at),
+                    native_mode: native_display_mode(edid.map(|value| value.as_slice()), &at),
                 });
             }
         }
