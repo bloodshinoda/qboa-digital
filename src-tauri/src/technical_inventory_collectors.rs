@@ -1861,7 +1861,7 @@ mod windows {
                     .map(|v| observed(v, "WMI/Win32_VideoController", "PNPDeviceID", &started_at))
                     .unwrap_or_else(|| unavailable(&started_at, "Device ID não pôde ser extraído do identificador PnP."));
                 let pnp_device_id = pnp
-                    .map(|value| observed(Sensitive { value, classification: SensitiveDataKind::HardwareSerial }, "WMI/Win32_VideoController", "PNPDeviceID", &started_at))
+                    .map(|value| observed(Sensitive { value, classification: SensitiveDataKind::PnpInstanceId }, "WMI/Win32_VideoController", "PNPDeviceID", &started_at))
                     .unwrap_or_else(|| unavailable(&started_at, "O adaptador não informou PNPDeviceID."));
                 let driver_provider = property_string(object, w!("DriverProviderName"))
                     .map(|v| observed(v, "WMI/Win32_VideoController", "DriverProviderName", &started_at))
