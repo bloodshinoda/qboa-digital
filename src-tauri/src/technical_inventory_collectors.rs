@@ -2697,7 +2697,11 @@ mod windows {
             }
             Some(map)
         })().unwrap_or_default();
-        if initialized_here { unsafe { CoUninitialize(); } }
+        if initialized_here {
+            unsafe {
+                CoUninitialize();
+            }
+        }
         result
     }
 
@@ -2725,18 +2729,36 @@ mod windows {
                 }
                 let device_id = fixed_wide(&monitor.device_id);
                 let driver = driver_map.get(&device_id.to_ascii_uppercase());
-                let driver_provider = driver.and_then(|v| v.0.clone())
+                let driver_provider = driver
+                    .and_then(|v| v.0.clone())
                     .map(|v| observed(v, "WMI/Win32_PnPSignedDriver", "DriverProviderName", &at))
-                    .unwrap_or_else(|| unavailable(&at, "Driver PnP do monitor não encontrado ou provedor não informado."));
-                let driver_version = driver.and_then(|v| v.1.clone())
+                    .unwrap_or_else(|| {
+                        unavailable(
+                            &at,
+                            "Driver PnP do monitor não encontrado ou provedor não informado.",
+                        )
+                    });
+                let driver_version = driver
+                    .and_then(|v| v.1.clone())
                     .map(|v| observed(v, "WMI/Win32_PnPSignedDriver", "DriverVersion", &at))
-                    .unwrap_or_else(|| unavailable(&at, "Versão do driver PnP do monitor não informada."));
-                let driver_date = driver.and_then(|v| v.2.clone())
+                    .unwrap_or_else(|| {
+                        unavailable(&at, "Versão do driver PnP do monitor não informada.")
+                    });
+                let driver_date = driver
+                    .and_then(|v| v.2.clone())
                     .map(|v| observed(v, "WMI/Win32_PnPSignedDriver", "DriverDate", &at))
-                    .unwrap_or_else(|| unavailable(&at, "Data do driver PnP do monitor não informada em formato reconhecido."));
-                let driver_inf = driver.and_then(|v| v.3.clone())
+                    .unwrap_or_else(|| {
+                        unavailable(
+                            &at,
+                            "Data do driver PnP do monitor não informada em formato reconhecido.",
+                        )
+                    });
+                let driver_inf = driver
+                    .and_then(|v| v.3.clone())
                     .map(|v| observed(v, "WMI/Win32_PnPSignedDriver", "InfName", &at))
-                    .unwrap_or_else(|| unavailable(&at, "INF do driver PnP do monitor não informado."));
+                    .unwrap_or_else(|| {
+                        unavailable(&at, "INF do driver PnP do monitor não informado.")
+                    });
                 let edid_result = read_monitor_edid(&device_id);
                 let edid = edid_result.as_ref().ok();
                 let manufacturer = edid
