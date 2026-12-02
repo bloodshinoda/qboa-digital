@@ -2256,7 +2256,16 @@ mod windows {
 
     #[repr(C)]
     #[derive(Clone, Copy)]
+    struct DevModeDisplayFields {
+        position: PointL,
+        display_orientation: u32,
+        display_fixed_output: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
     union DevModePosition {
+        display: DevModeDisplayFields,
         position: PointL,
         display_orientation: u32,
         display_fixed_output: u32,
