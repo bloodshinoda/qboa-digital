@@ -3030,7 +3030,7 @@ mod windows {
             let mut edid = vec![0u8; 128];
             edid[..8].copy_from_slice(&[0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0]);
             edid[54..59].copy_from_slice(&[0, 0, 0, 0xfc, 0]);
-            edid[59..72].copy_from_slice(b"LG M227WAP  ");
+            edid[59..72].copy_from_slice(b"LG M227WAP   ");
             assert_eq!(edid_product_name(&edid).as_deref(), Some("LG M227WAP"));
         }
 
