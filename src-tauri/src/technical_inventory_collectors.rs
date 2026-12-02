@@ -2717,8 +2717,9 @@ mod windows {
         }
         result
             })
+            .map(|worker| worker.join().ok())
             .ok()
-            .and_then(|worker| worker.join().ok())
+            .flatten()
             .unwrap_or_default()
     }
 
