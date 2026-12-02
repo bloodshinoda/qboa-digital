@@ -126,6 +126,24 @@ mod windows {
             data: *mut c_void,
             data_size: *mut u32,
         ) -> i32;
+        fn RegOpenKeyExW(
+            key: isize,
+            sub_key: *const u16,
+            options: u32,
+            desired_access: u32,
+            result: *mut isize,
+        ) -> i32;
+        fn RegEnumKeyExW(
+            key: isize,
+            index: u32,
+            name: *mut u16,
+            name_length: *mut u32,
+            reserved: *mut u32,
+            class: *mut u16,
+            class_length: *mut u32,
+            last_write_time: *mut c_void,
+        ) -> i32;
+        fn RegCloseKey(key: isize) -> i32;
     }
 
     fn wide(value: &str) -> Vec<u16> {
@@ -2250,21 +2268,19 @@ mod windows {
         (unsafe { EnumDisplayDevicesW(pointer, index, &mut result, 0) } != 0).then_some(result)
     }
 
-    fn monitor_registry_device_id(device_id: &str) -> String {
+    fn monitor_registry_hardware_id(device_id: &str) -> Option<String> {
         let normalized = device_id.replace('/', r"\\");
-        if let Some(rest) = normalized.strip_prefix("MONITOR\\") {
-            format!("DISPLAY\\{rest}")
-        } else {
-            normalized
+        let mut parts = normalized.split('\\');
+        let prefix = parts.next()?.to_ascii_uppercase();
+        if prefix != "MONITOR" && prefix != "DISPLAY" {
+            return None;
         }
+        let hardware_id = parts.next()?.trim();
+        (!hardware_id.is_empty()).then(|| hardware_id.to_string())
     }
 
-    fn read_monitor_edid(device_id: &str) -> Result<Vec<u8>, (u32, String)> {
-        let registry_device_id = monitor_registry_device_id(device_id);
-        let mut registry_path = String::from(r"SYSTEM\CurrentControlSet\Enum\");
-        registry_path.push_str(&registry_device_id);
-        registry_path.push_str(r"\Device Parameters");
-        let path = wide(&registry_path);
+    fn read_edid_from_registry_path(registry_path: &str) -> Result<Vec<u8>, u32> {
+        let path = wide(registry_path);
         let name = wide("EDID");
         let mut bytes = vec![0u8; 4096];
         let mut size = bytes.len() as u32;
@@ -2281,13 +2297,75 @@ mod windows {
             )
         };
         if result != 0 {
-            return Err((result as u32, registry_path));
+            return Err(result as u32);
         }
         if size < 128 || size as usize > bytes.len() {
-            return Err((13, registry_path));
+            return Err(13);
         }
         bytes.truncate(size as usize);
         Ok(bytes)
+    }
+
+    fn read_monitor_edid(device_id: &str) -> Result<Vec<u8>, (u32, String)> {
+        let hardware_id = monitor_registry_hardware_id(device_id)
+            .ok_or_else(|| (87, format!("identificador PnP inválido: {device_id}")))?;
+        let enum_path = format!(
+            r"SYSTEM\\CurrentControlSet\\Enum\\DISPLAY\\{hardware_id}"
+        );
+        let enum_path_wide = wide(&enum_path);
+        let mut device_key = 0isize;
+        let open_result = unsafe {
+            RegOpenKeyExW(
+                HKEY_LOCAL_MACHINE,
+                enum_path_wide.as_ptr(),
+                0,
+                0x0002_0019,
+                &mut device_key,
+            )
+        };
+        if open_result != 0 {
+            return Err((open_result as u32, enum_path));
+        }
+
+        let mut last_error = 2u32;
+        let mut last_path = enum_path.clone();
+        for index in 0..128 {
+            let mut instance_name = vec![0u16; 256];
+            let mut name_length = instance_name.len() as u32;
+            let enum_result = unsafe {
+                RegEnumKeyExW(
+                    device_key,
+                    index,
+                    instance_name.as_mut_ptr(),
+                    &mut name_length,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                )
+            };
+            if enum_result != 0 {
+                if enum_result == 259 {
+                    break;
+                }
+                last_error = enum_result as u32;
+                break;
+            }
+            let instance = String::from_utf16_lossy(&instance_name[..name_length as usize]);
+            let candidate_path = format!(r"{enum_path}\\{instance}\\Device Parameters");
+            match read_edid_from_registry_path(&candidate_path) {
+                Ok(bytes) => {
+                    unsafe { RegCloseKey(device_key) };
+                    return Ok(bytes);
+                }
+                Err(error) => {
+                    last_error = error;
+                    last_path = candidate_path;
+                }
+            }
+        }
+        unsafe { RegCloseKey(device_key) };
+        Err((last_error, last_path))
     }
 
     fn unavailable_edid<T>(at: &str, note: &str, error: &(u32, String)) -> Observed<T> {
