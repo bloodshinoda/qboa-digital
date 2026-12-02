@@ -5,7 +5,7 @@
 
 use crate::technical_inventory::{
     BiosInfo, CategoryCollection, CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind,
-    DisplayCategory, DisplayConnectionState, DisplayInfo, FirmwareCategory, FirmwareMode,
+    DisplayCategory, DisplayConnectionState, DisplayInfo, DisplayMode, FirmwareCategory, FirmwareMode,
     GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo, InventoryConfidence,
     InventoryIssue, InventorySource, InventoryValueState, MachineIdentity, MemoryCategory,
     MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo, Observed,
@@ -2248,6 +2248,52 @@ mod windows {
     }
 
     #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct PointL {
+        x: i32,
+        y: i32,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    union DevModePosition {
+        position: PointL,
+        display_orientation: u32,
+        display_fixed_output: u32,
+    }
+
+    #[repr(C)]
+    struct DevModeW {
+        device_name: [u16; 32],
+        spec_version: u16,
+        driver_version: u16,
+        size: u16,
+        driver_extra: u16,
+        fields: u32,
+        position: DevModePosition,
+        color: i16,
+        duplex: i16,
+        y_resolution: i16,
+        tt_option: i16,
+        collate: i16,
+        form_name: [u16; 32],
+        log_pixels: u16,
+        bits_per_pel: u32,
+        pels_width: u32,
+        pels_height: u32,
+        display_flags: u32,
+        display_frequency: u32,
+        icm_method: u32,
+        icm_intent: u32,
+        media_type: u32,
+        dither_type: u32,
+        reserved1: u32,
+        reserved2: u32,
+        panning_width: u32,
+        panning_height: u32,
+    }
+
+    #[repr(C)]
     struct DisplayDeviceW {
         cb: u32,
         device_name: [u16; 32],
@@ -2265,6 +2311,12 @@ mod windows {
             display_device: *mut DisplayDeviceW,
             flags: u32,
         ) -> i32;
+        fn EnumDisplaySettingsExW(
+            device_name: *const u16,
+            mode_number: u32,
+            dev_mode: *mut DevModeW,
+            flags: u32,
+        ) -> i32;
     }
 
     fn fixed_wide(value: &[u16]) -> String {
@@ -2273,6 +2325,124 @@ mod windows {
             .position(|unit| *unit == 0)
             .unwrap_or(value.len());
         String::from_utf16_lossy(&value[..end]).trim().to_string()
+    }
+
+    fn current_display_mode(device_name: &str, at: &str) -> Observed<DisplayMode> {
+        let mut mode: DevModeW = unsafe { std::mem::zeroed() };
+        mode.size = std::mem::size_of::<DevModeW>() as u16;
+        let device = wide(device_name);
+        let success = unsafe {
+            EnumDisplaySettingsExW(
+                device.as_ptr(),
+                u32::MAX,
+                &mut mode,
+                0,
+            )
+        };
+        if success == 0 || mode.pels_width == 0 || mode.pels_height == 0 {
+            return unavailable(
+                at,
+                "O Windows não informou o modo de vídeo atualmente configurado.",
+            );
+        }
+
+        let refresh_rate_millihz = if mode.display_frequency > 1 {
+            mode.display_frequency.saturating_mul(1000)
+        } else {
+            0
+        };
+        if refresh_rate_millihz == 0 {
+            return unavailable(
+                at,
+                "O Windows informou a resolução atual, mas não uma frequência válida.",
+            );
+        }
+
+        observed(
+            DisplayMode {
+                width_px: mode.pels_width,
+                height_px: mode.pels_height,
+                refresh_rate_millihz,
+                bits_per_color: None,
+            },
+            "user32!EnumDisplaySettingsExW",
+            "ENUM_CURRENT_SETTINGS",
+            at,
+        )
+    }
+
+    fn edid_detailed_timing(edid: &[u8]) -> Option<(DisplayMode, bool)> {
+        if edid.len() < 128 || edid[..8] != [0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0] {
+            return None;
+        }
+
+        let preferred_flag = edid[24] & 0x02 != 0;
+        for offset in [54usize, 72, 90, 108] {
+            let descriptor = edid.get(offset..offset + 18)?;
+            let pixel_clock_10khz =
+                u16::from_le_bytes([descriptor[0], descriptor[1]]) as u64;
+            if pixel_clock_10khz == 0 {
+                continue;
+            }
+
+            let horizontal_active =
+                descriptor[2] as u32 | (((descriptor[4] as u32) & 0xf0) << 4);
+            let horizontal_blanking =
+                descriptor[3] as u32 | (((descriptor[4] as u32) & 0x0f) << 8);
+            let vertical_active =
+                descriptor[5] as u32 | (((descriptor[7] as u32) & 0xf0) << 4);
+            let vertical_blanking =
+                descriptor[6] as u32 | (((descriptor[7] as u32) & 0x0f) << 8);
+            let horizontal_total = horizontal_active.checked_add(horizontal_blanking)?;
+            let vertical_total = vertical_active.checked_add(vertical_blanking)?;
+            if horizontal_active == 0
+                || vertical_active == 0
+                || horizontal_total == 0
+                || vertical_total == 0
+            {
+                continue;
+            }
+
+            let pixel_clock_hz = pixel_clock_10khz * 10_000;
+            let denominator = horizontal_total as u64 * vertical_total as u64;
+            let refresh_rate_millihz =
+                ((pixel_clock_hz * 1000 + denominator / 2) / denominator) as u32;
+            if refresh_rate_millihz == 0 {
+                continue;
+            }
+
+            return Some((
+                DisplayMode {
+                    width_px: horizontal_active,
+                    height_px: vertical_active,
+                    refresh_rate_millihz,
+                    bits_per_color: None,
+                },
+                preferred_flag,
+            ));
+        }
+        None
+    }
+
+    fn native_display_mode(edid: Option<&[u8]>, at: &str) -> Observed<DisplayMode> {
+        match edid.and_then(edid_detailed_timing) {
+            Some((mode, true)) => observed(
+                mode,
+                "Windows EDID",
+                "preferred_detailed_timing_descriptor",
+                at,
+            ),
+            Some((mode, false)) => identified(
+                mode,
+                "Windows EDID",
+                "first_detailed_timing_descriptor",
+                at,
+            ),
+            None => unavailable(
+                at,
+                "O EDID não informou um timing detalhado utilizável para identificar a resolução nativa.",
+            ),
+        }
     }
 
     fn enumerate_display_devices(device: Option<&str>, index: u32) -> Option<DisplayDeviceW> {
@@ -2590,14 +2760,8 @@ mod windows {
                         "DISPLAY_DEVICE_PRIMARY_DEVICE",
                         &at,
                     ),
-                    current_mode: unavailable(
-                        &at,
-                        "Modo atual será implementado na próxima etapa.",
-                    ),
-                    native_mode: unavailable(
-                        &at,
-                        "Modo nativo será implementado na próxima etapa.",
-                    ),
+                    current_mode: current_display_mode(&adapter_name, &at),
+                    native_mode: native_display_mode(edid, &at),
                 });
             }
         }
