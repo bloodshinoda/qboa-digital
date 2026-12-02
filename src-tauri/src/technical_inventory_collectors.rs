@@ -2717,6 +2717,7 @@ mod windows {
         }
         result
             })
+            .ok()
             .and_then(|worker| worker.join().ok())
             .unwrap_or_default()
     }
