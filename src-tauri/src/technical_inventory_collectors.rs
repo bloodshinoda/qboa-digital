@@ -2662,6 +2662,16 @@ mod windows {
                 && !value.eq_ignore_ascii_case("not supported"))
             .then_some(value)
         }
+        
+        // Canonicaliza representações equivalentes do identificador PnP,
+        // preservando os componentes da instância para evitar associação ambígua.
+        fn normalize_pnp_device_id(value: &str) -> String {
+            value.trim()
+                .trim_start_matches(r"\\?\")
+                .replace('#', r"\")
+                .replace('/', r"\")
+                .to_ascii_uppercase()
+        }
 
         std::thread::Builder::new()
             .name("qboa-monitor-wmi".into())
@@ -2706,7 +2716,7 @@ mod windows {
                     (d.bytes().all(|b| b.is_ascii_digit())).then(|| format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..8]))
                 });
                 let inf = property_string(object, ::windows::core::w!("InfName"));
-                map.insert(id.to_ascii_uppercase(), (provider, version, date, inf));
+                map.insert(normalize_pnp_device_id(&id), (provider, version, date, inf));
             }
             Some(map)
         })().unwrap_or_default();
@@ -2746,7 +2756,7 @@ mod windows {
                     continue;
                 }
                 let device_id = fixed_wide(&monitor.device_id);
-                let driver = driver_map.get(&device_id.to_ascii_uppercase());
+                let driver = driver_map.get(&normalize_pnp_device_id(&device_id));
                 let driver_provider = driver
                     .and_then(|v| v.0.clone())
                     .map(|v| observed(v, "WMI/Win32_PnPSignedDriver", "DriverProviderName", &at))
