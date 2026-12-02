@@ -2761,15 +2761,39 @@ mod windows {
                 let normalized_device_id = normalize_pnp_device_id(&device_id);
                 let driver = driver_map.get(&normalized_device_id);
                 if driver.is_none() {
-                    let wmi_ids = driver_map
-                        .keys()
-                        .take(12)
+                    let monitor_candidates = driver_map
+                        .iter()
+                        .filter(|(id, _)| {
+                            id.starts_with("MONITOR\\\\")
+                                || id.starts_with("DISPLAY\\\\")
+                        })
+                        .map(|(id, fields)| {
+                            format!(
+                                "{} [provedor={:?}; versão={:?}; data={:?}; INF={:?}]",
+                                id, fields.0, fields.1, fields.2, fields.3
+                            )
+                        })
+                        .collect::<Vec<_>>();
+                    let related_candidates = monitor_candidates
+                        .iter()
+                        .filter(|candidate| {
+                            candidate.to_ascii_uppercase().contains("GSM579C")
+                        })
                         .cloned()
-                        .collect::<Vec<_>>()
-                        .join(" | ");
+                        .collect::<Vec<_>>();
+                    let exact_candidate = driver_map
+                        .get(&normalized_device_id)
+                        .map(|_| "sim")
+                        .unwrap_or("não");
                     warnings.push(format!(
-                        "Diagnóstico temporário de driver de monitor: EnumDisplayDevicesW DeviceID={:?}; normalizado={:?}; entradas WMI Win32_PnPSignedDriver={}; IDs WMI (até 12)={:?}",
-                        device_id, normalized_device_id, driver_map.len(), wmi_ids
+                        "Diagnóstico PnP de monitor: DeviceID bruto={:?}; normalizado={:?}; correspondência exata={}; entradas WMI totais={}; candidatos MONITOR/DISPLAY={}; candidatos relacionados a GSM579C={:?}; candidatos da classe={:?}",
+                        device_id,
+                        normalized_device_id,
+                        exact_candidate,
+                        driver_map.len(),
+                        monitor_candidates.len(),
+                        related_candidates,
+                        monitor_candidates
                     ));
                 }
                 let driver_provider = driver
