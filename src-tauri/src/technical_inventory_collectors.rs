@@ -2642,15 +2642,45 @@ mod windows {
         (serial != 0 && serial != u32::MAX).then(|| serial.to_string())
     }
 
-    fn monitor_driver_map() -> std::collections::HashMap<
-        String,
-        (
-            Option<String>,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-        ),
-    > {
+    fn monitor_hardware_id(value: &str) -> Option<String> {
+        let normalized = normalize_pnp_device_id(value);
+        let mut parts = normalized.split('\\');
+        let class = parts.next()?;
+        let hardware = parts.next()?;
+        if !matches!(class, "MONITOR" | "DISPLAY") || hardware.is_empty() {
+            return None;
+        }
+        Some(format!("{class}\\{hardware}"))
+    }
+
+    type MonitorDriverFields = (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+
+    fn find_monitor_driver<'a>(
+        drivers: &'a std::collections::HashMap<String, MonitorDriverFields>,
+        device_id: &str,
+    ) -> Option<&'a MonitorDriverFields> {
+        let normalized = normalize_pnp_device_id(device_id);
+        if let Some(driver) = drivers.get(&normalized) {
+            return Some(driver);
+        }
+
+        let hardware_id = monitor_hardware_id(&normalized)?;
+        let mut matches = drivers
+            .iter()
+            .filter(|(id, _)| monitor_hardware_id(id).as_deref() == Some(hardware_id.as_str()));
+        let matched = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        Some(matched.1)
+    }
+
+    fn monitor_driver_map() -> std::collections::HashMap<String, MonitorDriverFields> {
         use ::windows::core::{BSTR, PCWSTR};
         use ::windows::Win32::System::Com::{
             CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize,
@@ -2742,7 +2772,7 @@ mod windows {
         })?;
         let mut displays = Vec::new();
         let driver_map = monitor_driver_map();
-        let mut warnings = Vec::new();
+        let warnings = Vec::new();
         let mut adapter_index = 0;
         while let Some(adapter) = enumerate_display_devices(None, adapter_index) {
             adapter_index += 1;
@@ -2759,40 +2789,7 @@ mod windows {
                 }
                 let device_id = fixed_wide(&monitor.device_id);
                 let normalized_device_id = normalize_pnp_device_id(&device_id);
-                let driver = driver_map.get(&normalized_device_id);
-                if driver.is_none() {
-                    let monitor_candidates = driver_map
-                        .iter()
-                        .filter(|(id, _)| {
-                            id.starts_with("MONITOR\\") || id.starts_with("DISPLAY\\")
-                        })
-                        .map(|(id, fields)| {
-                            format!(
-                                "{} [provedor={:?}; versão={:?}; data={:?}; INF={:?}]",
-                                id, fields.0, fields.1, fields.2, fields.3
-                            )
-                        })
-                        .collect::<Vec<_>>();
-                    let related_candidates = monitor_candidates
-                        .iter()
-                        .filter(|candidate| candidate.to_ascii_uppercase().contains("GSM579C"))
-                        .cloned()
-                        .collect::<Vec<_>>();
-                    let exact_candidate = driver_map
-                        .get(&normalized_device_id)
-                        .map(|_| "sim")
-                        .unwrap_or("não");
-                    warnings.push(format!(
-                        "Diagnóstico PnP de monitor: DeviceID bruto={:?}; normalizado={:?}; correspondência exata={}; entradas WMI totais={}; candidatos MONITOR/DISPLAY={}; candidatos relacionados a GSM579C={:?}; candidatos da classe={:?}",
-                        device_id,
-                        normalized_device_id,
-                        exact_candidate,
-                        driver_map.len(),
-                        monitor_candidates.len(),
-                        related_candidates,
-                        monitor_candidates
-                    ));
-                }
+                let driver = find_monitor_driver(&driver_map, &normalized_device_id);
                 let driver_provider = driver
                     .and_then(|v| v.0.clone())
                     .map(|v| observed(v, "WMI/Win32_PnPSignedDriver", "DriverProviderName", &at))
@@ -3419,6 +3416,63 @@ mod windows {
             assert_eq!(edid_product_name(&edid), None);
             edid[59..72].copy_from_slice(b"Unknown      ");
             assert_eq!(edid_product_name(&edid), None);
+        }
+
+        #[test]
+        fn monitor_driver_association_matches_display_and_monitor_hardware_ids() {
+            let mut drivers = std::collections::HashMap::new();
+            drivers.insert(
+                r"DISPLAY\\GSM579C\\5&F4189D0&0&UID264".to_string(),
+                (
+                    Some("Microsoft".to_string()),
+                    Some("10.0.26100.9818".to_string()),
+                    Some("2006-06-21".to_string()),
+                    Some("monitor.inf".to_string()),
+                ),
+            );
+
+            let driver = find_monitor_driver(
+                &drivers,
+                r"MONITOR\\GSM579C\\{4D36E96E-E325-11CE-BFC1-08002BE10318}\\0000",
+            )
+            .expect("deve associar pelo identificador de hardware único");
+
+            assert_eq!(driver.0.as_deref(), Some("Microsoft"));
+            assert_eq!(driver.1.as_deref(), Some("10.0.26100.9818"));
+            assert_eq!(driver.2.as_deref(), Some("2006-06-21"));
+            assert_eq!(driver.3.as_deref(), Some("monitor.inf"));
+        }
+
+        #[test]
+        fn monitor_driver_association_rejects_ambiguous_hardware_ids() {
+            let mut drivers = std::collections::HashMap::new();
+            for instance in ["INSTANCE_A", "INSTANCE_B"] {
+                drivers.insert(
+                    format!(r"DISPLAY\\GSM579C\\{instance}"),
+                    (Some("Microsoft".into()), None, None, Some("monitor.inf".into())),
+                );
+            }
+
+            assert!(find_monitor_driver(
+                &drivers,
+                r"MONITOR\\GSM579C\\{4D36E96E-E325-11CE-BFC1-08002BE10318}\\0000",
+            )
+            .is_none());
+        }
+
+        #[test]
+        fn monitor_driver_association_does_not_match_other_hardware_ids() {
+            let mut drivers = std::collections::HashMap::new();
+            drivers.insert(
+                r"DISPLAY\\DELA123\\5&F4189D0&0&UID264".to_string(),
+                (Some("Microsoft".into()), None, None, Some("monitor.inf".into())),
+            );
+
+            assert!(find_monitor_driver(
+                &drivers,
+                r"MONITOR\\GSM579C\\{4D36E96E-E325-11CE-BFC1-08002BE10318}\\0000",
+            )
+            .is_none());
         }
 
         #[test]
