@@ -4,11 +4,11 @@
 //! Não executa PowerShell, não altera o sistema e não depende de Capacidades.
 
 use crate::technical_inventory::{
-    BiosInfo, CategoryCollection, CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind,
+    BiosInfo, CategoryCollection, DisplayCategory, DisplayConnectionState, DisplayInfo, CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind,
     FirmwareCategory, FirmwareMode, GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo,
     InventoryConfidence, InventoryIssue, InventorySource, InventoryValueState, MachineIdentity,
     MemoryCategory, MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo,
-    Observed, OsArchitecture, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory, TpmInfo,
+    Observed, OsArchitecture, ProcessorInfo, Sensitive, SensitiveDataKind, Sensitive, SensitiveDataKind, SystemCategory, TpmInfo,
 };
 use std::time::Instant;
 
@@ -2211,6 +2211,144 @@ mod windows {
         file_time_to_iso(file_time)
             .map(|value| observed(value, "Windows Registry", "InstallDate", at))
             .unwrap_or_else(|| unavailable(at, "InstallDate não pôde ser convertido para UTC."))
+    }
+
+
+    #[repr(C)]
+    struct DisplayDeviceW {
+        cb: u32,
+        device_name: [u16; 32],
+        device_string: [u16; 128],
+        state_flags: u32,
+        device_id: [u16; 128],
+        device_key: [u16; 128],
+    }
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn EnumDisplayDevicesW(
+            device: *const u16,
+            device_number: u32,
+            display_device: *mut DisplayDeviceW,
+            flags: u32,
+        ) -> i32;
+    }
+
+    fn fixed_wide(value: &[u16]) -> String {
+        let end = value.iter().position(|unit| *unit == 0).unwrap_or(value.len());
+        String::from_utf16_lossy(&value[..end]).trim().to_string()
+    }
+
+    fn enumerate_display_devices(device: Option<&str>, index: u32) -> Option<DisplayDeviceW> {
+        let mut result: DisplayDeviceW = unsafe { std::mem::zeroed() };
+        result.cb = std::mem::size_of::<DisplayDeviceW>() as u32;
+        let device = device.map(wide);
+        let pointer = device.as_ref().map_or(ptr::null(), |value| value.as_ptr());
+        (unsafe { EnumDisplayDevicesW(pointer, index, &mut result, 0) } != 0).then_some(result)
+    }
+
+    fn read_monitor_edid(device_id: &str) -> Option<Vec<u8>> {
+        let mut path = String::from(r"SYSTEM\\CurrentControlSet\\Enum\\");
+        path.push_str(&device_id.replace('/', r"\\"));
+        path.push_str(r"\\Device Parameters");
+        let path = wide(&path);
+        let name = wide("EDID");
+        let mut bytes = vec![0u8; 4096];
+        let mut size = bytes.len() as u32;
+        let mut kind = 0u32;
+        let result = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                path.as_ptr(),
+                name.as_ptr(),
+                0x0000_0010,
+                &mut kind,
+                bytes.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        if result != 0 || size < 128 || size as usize > bytes.len() {
+            return None;
+        }
+        bytes.truncate(size as usize);
+        Some(bytes)
+    }
+
+    fn edid_manufacturer(edid: &[u8]) -> Option<String> {
+        if edid.len() < 128 || edid[..8] != [0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0] {
+            return None;
+        }
+        let code = u16::from_be_bytes([edid[8], edid[9]]);
+        let chars = [
+            ((code >> 10) & 0x1f) as u8,
+            ((code >> 5) & 0x1f) as u8,
+            (code & 0x1f) as u8,
+        ];
+        chars.iter().all(|c| (1..=26).contains(c)).then(|| {
+            chars.iter().map(|c| (b'A' + c - 1) as char).collect()
+        })
+    }
+
+    fn edid_product_code(edid: &[u8]) -> Option<String> {
+        (edid.len() >= 128).then(|| format!("{:04X}", u16::from_le_bytes([edid[10], edid[11]])))
+    }
+
+    fn edid_serial(edid: &[u8]) -> Option<String> {
+        if edid.len() < 128 { return None; }
+        let serial = u32::from_le_bytes(edid[12..16].try_into().ok()?);
+        (serial != 0 && serial != u32::MAX).then(|| serial.to_string())
+    }
+
+    pub(super) fn collect_display_category() -> Result<CategoryCollection<DisplayCategory>, String> {
+        let started = Instant::now();
+        let at = now_utc().ok_or_else(|| "Não foi possível obter horário UTC para coletar monitores.".to_string())?;
+        let mut displays = Vec::new();
+        let mut adapter_index = 0;
+        while let Some(adapter) = enumerate_display_devices(None, adapter_index) {
+            adapter_index += 1;
+            if adapter.state_flags & 0x1 == 0 { continue; }
+            let adapter_name = fixed_wide(&adapter.device_name);
+            let mut monitor_index = 0;
+            while let Some(monitor) = enumerate_display_devices(Some(&adapter_name), monitor_index) {
+                monitor_index += 1;
+                if monitor.state_flags & 0x1 == 0 { continue; }
+                let device_id = fixed_wide(&monitor.device_id);
+                let edid = read_monitor_edid(&device_id);
+                let manufacturer = edid.as_deref().and_then(edid_manufacturer)
+                    .map(|v| observed(v, "Windows EDID", "manufacturer", &at))
+                    .unwrap_or_else(|| unavailable(&at, "Fabricante não identificado no EDID."));
+                let product = edid.as_deref().and_then(edid_product_code)
+                    .map(|v| observed(v, "Windows EDID", "product_code", &at))
+                    .unwrap_or_else(|| unavailable(&at, "Código de produto não disponível no EDID."));
+                let serial_number = edid.as_deref().and_then(edid_serial)
+                    .map(|value| observed(Sensitive { value, classification: SensitiveDataKind::HardwareSerial }, "Windows EDID", "serial_number", &at))
+                    .unwrap_or_else(|| unavailable(&at, "Número de série não disponível no EDID."));
+                let friendly_name = fixed_wide(&monitor.device_string);
+                displays.push(DisplayInfo {
+                    manufacturer,
+                    model: product.clone(),
+                    friendly_name: if friendly_name.is_empty() { unavailable(&at, "Nome amigável não informado pelo Windows.") } else { observed(friendly_name, "user32!EnumDisplayDevicesW", "DeviceString", &at) },
+                    edid_product_code: product,
+                    serial_number,
+                    connection_type: observed(if device_id.starts_with("DISPLAY\\") { "Display".to_string() } else { "Unknown".to_string() }, "user32!EnumDisplayDevicesW", "DeviceID", &at),
+                    connection_state: observed(DisplayConnectionState::Connected, "user32!EnumDisplayDevicesW", "DISPLAY_DEVICE_ACTIVE", &at),
+                    is_primary: observed(adapter.state_flags & 0x4 != 0, "user32!EnumDisplayDevicesW", "DISPLAY_DEVICE_PRIMARY_DEVICE", &at),
+                    current_mode: unavailable(&at, "Modo atual será implementado na próxima etapa."),
+                    native_mode: unavailable(&at, "Modo nativo será implementado na próxima etapa."),
+                });
+            }
+        }
+        let state = if displays.is_empty() { InventoryValueState::NotDetected } else { InventoryValueState::Available };
+        let finished_at = now_utc().unwrap_or_else(|| at.clone());
+        let collection = CategoryCollection {
+            state, started_at: at, finished_at,
+            duration_ms: started.elapsed().as_millis().max(1).min(u64::MAX as u128) as u64,
+            data: Some(DisplayCategory { displays }),
+            issues: Vec::new(),
+            warnings: Vec::new(),
+        };
+        collection.validate()?;
+        Ok(collection)
     }
 
     pub(super) fn collect() -> Result<(CategoryCollection<SystemCategory>, MachineIdentity), String>
