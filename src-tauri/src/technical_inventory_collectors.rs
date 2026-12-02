@@ -2297,7 +2297,7 @@ mod windows {
             confidence: InventoryConfidence::Unavailable,
             source: Some(InventorySource {
                 provider: format!("advapi32!RegGetValueW HKLM\\\\{}", error.1),
-                member: "EDID".into(),
+                member: Some("EDID".into()),
                 native_code: Some(format!("Win32 {}", error.0)),
             }),
             collected_at: at.into(),
