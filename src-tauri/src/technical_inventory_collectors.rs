@@ -3190,6 +3190,47 @@ mod windows {
         }
 
         #[test]
+        fn edid_detailed_timing_decodes_preferred_resolution_and_refresh_rate() {
+            let mut edid = vec![0u8; 128];
+            edid[..8].copy_from_slice(&[0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0]);
+            edid[24] = 0x02;
+            let descriptor = &mut edid[54..72];
+            descriptor[0..2].copy_from_slice(&14850u16.to_le_bytes());
+            descriptor[2] = 0x80;
+            descriptor[3] = 0x18;
+            descriptor[4] = 0x71;
+            descriptor[5] = 0x38;
+            descriptor[6] = 0x2d;
+            descriptor[7] = 0x40;
+
+            let (mode, preferred) = edid_detailed_timing(&edid).unwrap();
+            assert!(preferred);
+            assert_eq!(mode.width_px, 1920);
+            assert_eq!(mode.height_px, 1080);
+            assert_eq!(mode.refresh_rate_millihz, 60_000);
+        }
+
+        #[test]
+        fn edid_detailed_timing_without_preferred_flag_is_not_confirmed() {
+            let mut edid = vec![0u8; 128];
+            edid[..8].copy_from_slice(&[0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0]);
+            let descriptor = &mut edid[54..72];
+            descriptor[0..2].copy_from_slice(&14850u16.to_le_bytes());
+            descriptor[2] = 0x80;
+            descriptor[3] = 0x18;
+            descriptor[4] = 0x71;
+            descriptor[5] = 0x38;
+            descriptor[6] = 0x2d;
+            descriptor[7] = 0x40;
+
+            let (mode, preferred) = edid_detailed_timing(&edid).unwrap();
+            assert!(!preferred);
+            assert_eq!(mode.width_px, 1920);
+            assert_eq!(mode.height_px, 1080);
+            assert_eq!(mode.refresh_rate_millihz, 60_000);
+        }
+
+        #[test]
         fn edid_product_name_reads_monitor_name_descriptor() {
             let mut edid = vec![0u8; 128];
             edid[..8].copy_from_slice(&[0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0]);
