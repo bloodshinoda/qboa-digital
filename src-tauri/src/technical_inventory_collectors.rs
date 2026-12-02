@@ -5,11 +5,11 @@
 
 use crate::technical_inventory::{
     BiosInfo, CategoryCollection, CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind,
-    DisplayCategory, DisplayConnectionState, DisplayInfo, DisplayMode, FirmwareCategory, FirmwareMode,
-    GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo, InventoryConfidence,
-    InventoryIssue, InventorySource, InventoryValueState, MachineIdentity, MemoryCategory,
-    MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo, Observed,
-    OsArchitecture, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory, TpmInfo,
+    DisplayCategory, DisplayConnectionState, DisplayInfo, DisplayMode, FirmwareCategory,
+    FirmwareMode, GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo,
+    InventoryConfidence, InventoryIssue, InventorySource, InventoryValueState, MachineIdentity,
+    MemoryCategory, MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo,
+    Observed, OsArchitecture, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory, TpmInfo,
 };
 use std::time::Instant;
 
@@ -2331,14 +2331,8 @@ mod windows {
         let mut mode: DevModeW = unsafe { std::mem::zeroed() };
         mode.size = std::mem::size_of::<DevModeW>() as u16;
         let device = wide(device_name);
-        let success = unsafe {
-            EnumDisplaySettingsExW(
-                device.as_ptr(),
-                u32::MAX,
-                &mut mode,
-                0,
-            )
-        };
+        let success =
+            unsafe { EnumDisplaySettingsExW(device.as_ptr(), u32::MAX, &mut mode, 0) };
         if success == 0 || mode.pels_width == 0 || mode.pels_height == 0 {
             return unavailable(
                 at,
@@ -2379,20 +2373,15 @@ mod windows {
         let preferred_flag = edid[24] & 0x02 != 0;
         for offset in [54usize, 72, 90, 108] {
             let descriptor = edid.get(offset..offset + 18)?;
-            let pixel_clock_10khz =
-                u16::from_le_bytes([descriptor[0], descriptor[1]]) as u64;
+            let pixel_clock_10khz = u16::from_le_bytes([descriptor[0], descriptor[1]]) as u64;
             if pixel_clock_10khz == 0 {
                 continue;
             }
 
-            let horizontal_active =
-                descriptor[2] as u32 | (((descriptor[4] as u32) & 0xf0) << 4);
-            let horizontal_blanking =
-                descriptor[3] as u32 | (((descriptor[4] as u32) & 0x0f) << 8);
-            let vertical_active =
-                descriptor[5] as u32 | (((descriptor[7] as u32) & 0xf0) << 4);
-            let vertical_blanking =
-                descriptor[6] as u32 | (((descriptor[7] as u32) & 0x0f) << 8);
+            let horizontal_active = descriptor[2] as u32 | (((descriptor[4] as u32) & 0xf0) << 4);
+            let horizontal_blanking = descriptor[3] as u32 | (((descriptor[4] as u32) & 0x0f) << 8);
+            let vertical_active = descriptor[5] as u32 | (((descriptor[7] as u32) & 0xf0) << 4);
+            let vertical_blanking = descriptor[6] as u32 | (((descriptor[7] as u32) & 0x0f) << 8);
             let horizontal_total = horizontal_active.checked_add(horizontal_blanking)?;
             let vertical_total = vertical_active.checked_add(vertical_blanking)?;
             if horizontal_active == 0
