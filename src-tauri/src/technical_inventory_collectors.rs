@@ -2759,6 +2759,10 @@ mod windows {
                     ),
                     current_mode: current_display_mode(&adapter_name, &at),
                     native_mode: native_display_mode(edid.map(|value| value.as_slice()), &at),
+                    driver_provider: unavailable(&at, "Associação do driver ao dispositivo PnP do monitor ainda não foi coletada."),
+                    driver_version: unavailable(&at, "Associação do driver ao dispositivo PnP do monitor ainda não foi coletada."),
+                    driver_date: unavailable(&at, "Associação do driver ao dispositivo PnP do monitor ainda não foi coletada."),
+                    driver_inf: unavailable(&at, "Associação do driver ao dispositivo PnP do monitor ainda não foi coletada."),
                 });
             }
         }
