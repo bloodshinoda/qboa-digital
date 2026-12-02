@@ -269,6 +269,21 @@ mod windows {
         }
     }
 
+    fn identified<T>(value: T, provider: &str, member: &str, at: &str) -> Observed<T> {
+        Observed {
+            value: Some(value),
+            state: InventoryValueState::Available,
+            confidence: InventoryConfidence::Identified,
+            source: Some(InventorySource {
+                provider: provider.into(),
+                member: Some(member.into()),
+                native_code: None,
+            }),
+            collected_at: at.into(),
+            note: None,
+        }
+    }
+
     fn unavailable<T>(at: &str, note: &str) -> Observed<T> {
         Observed {
             value: None,
@@ -2401,6 +2416,46 @@ mod windows {
         (edid.len() >= 128).then(|| format!("{:04X}", u16::from_le_bytes([edid[10], edid[11]])))
     }
 
+    fn edid_product_name(edid: &[u8]) -> Option<String> {
+        if edid.len() < 128
+            || edid[..8] != [0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0]
+        {
+            return None;
+        }
+
+        for offset in [54usize, 72, 90, 108] {
+            let descriptor = edid.get(offset..offset + 18)?;
+            if descriptor[..5] != [0, 0, 0, 0xfc, 0] {
+                continue;
+            }
+            let text = descriptor[5..18]
+                .iter()
+                .take_while(|byte| **byte != 0x0a && **byte != 0x00)
+                .map(|byte| *byte as char)
+                .collect::<String>()
+                .trim()
+                .to_string();
+            if !text.is_empty()
+                && text.chars().all(|character| character.is_ascii_graphic() || character == ' ')
+                && !is_placeholder(&text)
+            {
+                return Some(text);
+            }
+        }
+        None
+    }
+
+    fn is_generic_monitor_name(value: &str) -> bool {
+        let normalized = value.trim().to_ascii_lowercase();
+        normalized.is_empty()
+            || normalized == "generic pnp monitor"
+            || normalized == "generic monitor"
+            || normalized == "monitor padrão"
+            || normalized == "default monitor"
+            || normalized == "plug and play monitor"
+            || is_placeholder(value)
+    }
+
     fn edid_serial(edid: &[u8]) -> Option<String> {
         if edid.len() < 128 {
             return None;
@@ -2477,9 +2532,29 @@ mod windows {
                         Ok(_) => unavailable(&at, "Número de série não disponível no EDID."),
                     });
                 let friendly_name = fixed_wide(&monitor.device_string);
+                let commercial_name = edid
+                    .and_then(|bytes| edid_product_name(bytes))
+                    .map(|value| observed(value, "Windows EDID", "product_name_descriptor_0xFC", &at))
+                    .or_else(|| {
+                        (!is_generic_monitor_name(&friendly_name)).then(|| {
+                            identified(
+                                friendly_name.clone(),
+                                "user32!EnumDisplayDevicesW",
+                                "DeviceString",
+                                &at,
+                            )
+                        })
+                    })
+                    .unwrap_or_else(|| {
+                        unavailable(
+                            &at,
+                            "Nome comercial não informado no EDID nem pelas APIs de enumeração do Windows.",
+                        )
+                    });
                 displays.push(DisplayInfo {
                     manufacturer,
                     model: product.clone(),
+                    commercial_name,
                     friendly_name: if friendly_name.is_empty() {
                         unavailable(&at, "Nome amigável não informado pelo Windows.")
                     } else {
@@ -2948,6 +3023,32 @@ mod windows {
                 3, 6, 0, 0, 1, 3, b'A', b'C', b'M', b'E', 0, 0, 127, 4, 0, 0, 0, 0,
             ];
             assert_eq!(smbios_byte_field(&table, 3, 5), Some(3));
+        }
+
+        #[test]
+        fn edid_product_name_reads_monitor_name_descriptor() {
+            let mut edid = vec![0u8; 128];
+            edid[..8].copy_from_slice(&[0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0]);
+            edid[54..59].copy_from_slice(&[0, 0, 0, 0xfc, 0]);
+            edid[59..72].copy_from_slice(b"LG M227WAP  ");
+            assert_eq!(edid_product_name(&edid).as_deref(), Some("LG M227WAP"));
+        }
+
+        #[test]
+        fn edid_product_name_ignores_empty_and_placeholder_descriptors() {
+            let mut edid = vec![0u8; 128];
+            edid[..8].copy_from_slice(&[0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0]);
+            edid[54..59].copy_from_slice(&[0, 0, 0, 0xfc, 0]);
+            edid[59..72].copy_from_slice(b"             ");
+            assert_eq!(edid_product_name(&edid), None);
+            edid[59..72].copy_from_slice(b"Unknown      ");
+            assert_eq!(edid_product_name(&edid), None);
+        }
+
+        #[test]
+        fn generic_windows_monitor_name_is_not_commercial_name() {
+            assert!(is_generic_monitor_name("Generic PnP Monitor"));
+            assert!(!is_generic_monitor_name("LG M227WAP"));
         }
 
         #[test]
