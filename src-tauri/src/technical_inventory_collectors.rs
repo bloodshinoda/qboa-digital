@@ -2264,7 +2264,7 @@ mod windows {
                 HKEY_LOCAL_MACHINE,
                 path.as_ptr(),
                 name.as_ptr(),
-                0x0000_0010,
+                0x0000_0008,
                 &mut kind,
                 bytes.as_mut_ptr().cast(),
                 &mut size,
