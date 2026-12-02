@@ -1089,6 +1089,7 @@ pub struct DisplayCategory {
 pub struct DisplayInfo {
     pub manufacturer: Observed<String>,
     pub model: Observed<String>,
+    pub commercial_name: Observed<String>,
     pub friendly_name: Observed<String>,
     pub edid_product_code: Observed<String>,
     pub serial_number: Observed<Sensitive<String>>,
