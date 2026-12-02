@@ -4,11 +4,12 @@
 //! Não executa PowerShell, não altera o sistema e não depende de Capacidades.
 
 use crate::technical_inventory::{
-    BiosInfo, CategoryCollection, DisplayCategory, DisplayConnectionState, DisplayInfo, CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind,
-    FirmwareCategory, FirmwareMode, GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo,
-    InventoryConfidence, InventoryIssue, InventorySource, InventoryValueState, MachineIdentity,
-    MemoryCategory, MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo,
-    Observed, OsArchitecture, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory, TpmInfo,
+    BiosInfo, CategoryCollection, CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind,
+    DisplayCategory, DisplayConnectionState, DisplayInfo, FirmwareCategory, FirmwareMode,
+    GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo, InventoryConfidence,
+    InventoryIssue, InventorySource, InventoryValueState, MachineIdentity, MemoryCategory,
+    MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo, Observed,
+    OsArchitecture, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory, TpmInfo,
 };
 use std::time::Instant;
 
@@ -2331,9 +2332,7 @@ mod windows {
                     .as_deref()
                     .and_then(edid_manufacturer)
                     .map(|v| observed(v, "Windows EDID", "manufacturer", &at))
-                    .unwrap_or_else(|| {
-                        unavailable(&at, "Fabricante não identificado no EDID.")
-                    });
+                    .unwrap_or_else(|| unavailable(&at, "Fabricante não identificado no EDID."));
                 let product = edid
                     .as_deref()
                     .and_then(edid_product_code)
@@ -2355,9 +2354,7 @@ mod windows {
                             &at,
                         )
                     })
-                    .unwrap_or_else(|| {
-                        unavailable(&at, "Número de série não disponível no EDID.")
-                    });
+                    .unwrap_or_else(|| unavailable(&at, "Número de série não disponível no EDID."));
                 let friendly_name = fixed_wide(&monitor.device_string);
                 displays.push(DisplayInfo {
                     manufacturer,
