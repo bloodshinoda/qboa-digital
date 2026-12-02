@@ -20,7 +20,7 @@ mod windows {
     use std::os::windows::ffi::OsStrExt;
     use std::ptr;
 
-    const HKEY_LOCAL_MACHINE: isize = 0x8000_0002u32 as isize;
+    const HKEY_LOCAL_MACHINE: isize = 0x8000_0002u32 as i32 as isize;
     const RRF_RT_REG_SZ: u32 = 0x0000_0002;
     const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
 
