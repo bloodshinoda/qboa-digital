@@ -2248,9 +2248,9 @@ mod windows {
     }
 
     fn read_monitor_edid(device_id: &str) -> Option<Vec<u8>> {
-        let mut path = String::from(r"SYSTEM\\CurrentControlSet\\Enum\\");
-        path.push_str(&device_id.replace('/', r"\\"));
-        path.push_str(r"\\Device Parameters");
+        let mut path = String::from(r"SYSTEM\CurrentControlSet\Enum\");
+        path.push_str(&device_id.replace('/', r"\"));
+        path.push_str(r"\Device Parameters");
         let path = wide(&path);
         let name = wide("EDID");
         let mut bytes = vec![0u8; 4096];
