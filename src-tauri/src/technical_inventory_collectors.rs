@@ -5,11 +5,10 @@
 
 use crate::technical_inventory::{
     BiosInfo, CategoryCollection, CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind,
-    FirmwareCategory, FirmwareMode, GpuAdapterInfo, GpuAdapterKind, GpuCategory,
-    GraphicsApiInfo, InventoryConfidence, InventoryIssue, InventorySource,
-    InventoryValueState, MachineIdentity, MemoryCategory, MemoryFormFactor, MemoryModuleInfo,
-    MemoryTechnology, MotherboardInfo, Observed, OsArchitecture, ProcessorInfo, Sensitive,
-    SensitiveDataKind, SystemCategory, TpmInfo,
+    FirmwareCategory, FirmwareMode, GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo,
+    InventoryConfidence, InventoryIssue, InventorySource, InventoryValueState, MachineIdentity,
+    MemoryCategory, MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo,
+    Observed, OsArchitecture, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory, TpmInfo,
 };
 use std::time::Instant;
 
@@ -751,8 +750,9 @@ mod windows {
     fn collect_tpm(at: &str) -> (TpmInfo, Option<String>) {
         use ::windows::core::{w, BSTR, PCWSTR};
         use ::windows::Win32::System::Com::{
-            CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize, CLSCTX_INPROC_SERVER,
-            COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
+            CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize,
+            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL,
+            RPC_C_IMP_LEVEL_IMPERSONATE,
         };
         use ::windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
         use ::windows::Win32::System::Variant::VARIANT;
@@ -1866,7 +1866,9 @@ mod windows {
 
                 let name = property_string(object, w!("Name"))
                     .map(|v| observed(v, "WMI/Win32_VideoController", "Name", &started_at))
-                    .unwrap_or_else(|| unavailable(&started_at, "O adaptador não informou o nome."));
+                    .unwrap_or_else(|| {
+                        unavailable(&started_at, "O adaptador não informou o nome.")
+                    });
                 let vendor = property_string(object, w!("AdapterCompatibility"))
                     .map(|v| {
                         observed(
@@ -1896,9 +1898,7 @@ mod windows {
                         })
                     })
                     .filter(|v| !v.is_empty())
-                    .map(|v| {
-                        observed(v, "WMI/Win32_VideoController", "PNPDeviceID", &started_at)
-                    })
+                    .map(|v| observed(v, "WMI/Win32_VideoController", "PNPDeviceID", &started_at))
                     .unwrap_or_else(|| {
                         unavailable(
                             &started_at,
@@ -1933,21 +1933,15 @@ mod windows {
                         unavailable(&started_at, "O driver não informou o provedor.")
                     });
                 let driver_version = property_string(object, w!("DriverVersion"))
-                    .map(|v| {
-                        observed(v, "WMI/Win32_VideoController", "DriverVersion", &started_at)
-                    })
-                    .unwrap_or_else(|| {
-                        unavailable(&started_at, "O driver não informou a versão.")
-                    });
+                    .map(|v| observed(v, "WMI/Win32_VideoController", "DriverVersion", &started_at))
+                    .unwrap_or_else(|| unavailable(&started_at, "O driver não informou a versão."));
                 let driver_date = property_string(object, w!("DriverDate"))
                     .and_then(|v| {
                         let date = v.get(..8)?;
                         (date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()))
                             .then(|| format!("{}-{}-{}", &date[..4], &date[4..6], &date[6..8]))
                     })
-                    .map(|v| {
-                        observed(v, "WMI/Win32_VideoController", "DriverDate", &started_at)
-                    })
+                    .map(|v| observed(v, "WMI/Win32_VideoController", "DriverDate", &started_at))
                     .unwrap_or_else(|| {
                         unavailable(
                             &started_at,
