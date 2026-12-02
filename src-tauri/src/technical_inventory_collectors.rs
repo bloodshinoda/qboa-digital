@@ -2631,6 +2631,76 @@ mod windows {
         (serial != 0 && serial != u32::MAX).then(|| serial.to_string())
     }
 
+    fn monitor_driver_map() -> std::collections::HashMap<String, (Option<String>, Option<String>, Option<String>, Option<String>)> {
+        use ::windows::core::{BSTR, PCWSTR};
+        use ::windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize,
+            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL,
+            RPC_C_IMP_LEVEL_IMPERSONATE,
+        };
+        use ::windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
+        use ::windows::Win32::System::Variant::VARIANT;
+        use ::windows::Win32::System::Wmi::{
+            IEnumWbemClassObject, IWbemClassObject, IWbemLocator, WbemLocator,
+            WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE,
+        };
+
+        fn property_string(object: &IWbemClassObject, name: PCWSTR) -> Option<String> {
+            let mut value = VARIANT::default();
+            unsafe { object.Get(name, 0, &mut value, None, None) }.ok()?;
+            let value = BSTR::try_from(&value).ok()?.to_string().trim().to_string();
+            (!value.is_empty() && !value.eq_ignore_ascii_case("unknown")
+                && !value.eq_ignore_ascii_case("not supported")).then_some(value)
+        }
+
+        let init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let initialized_here = init.is_ok();
+        if !initialized_here && init.0 != 0x80010106u32 as i32 {
+            return std::collections::HashMap::new();
+        }
+        let result = (|| {
+            let locator: IWbemLocator = unsafe {
+                CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)
+            }.ok()?;
+            let namespace = BSTR::from("ROOT\\CIMV2");
+            let empty = BSTR::new();
+            let services = unsafe {
+                locator.ConnectServer(&namespace, &empty, &empty, &empty, 0, &empty, None)
+            }.ok()?;
+            unsafe {
+                CoSetProxyBlanket(&services, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, None,
+                    RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE)
+            }.ok()?;
+            let language = BSTR::from("WQL");
+            let query = BSTR::from("SELECT DeviceID, DriverProviderName, DriverVersion, DriverDate, InfName FROM Win32_PnPSignedDriver");
+            let enumerator: IEnumWbemClassObject = unsafe {
+                services.ExecQuery(&language, &query,
+                    WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, None)
+            }.ok()?;
+            let mut map = std::collections::HashMap::new();
+            loop {
+                let mut objects = [None];
+                let mut returned = 0;
+                if unsafe { enumerator.Next(WBEM_INFINITE, &mut objects, &mut returned) }.is_err() || returned == 0 {
+                    break;
+                }
+                let Some(object) = objects[0].as_ref() else { continue };
+                let Some(id) = property_string(object, ::windows::core::w!("DeviceID")) else { continue };
+                let provider = property_string(object, ::windows::core::w!("DriverProviderName"));
+                let version = property_string(object, ::windows::core::w!("DriverVersion"));
+                let date = property_string(object, ::windows::core::w!("DriverDate")).and_then(|v| {
+                    let d = v.get(..8)?;
+                    (d.bytes().all(|b| b.is_ascii_digit())).then(|| format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..8]))
+                });
+                let inf = property_string(object, ::windows::core::w!("InfName"));
+                map.insert(id.to_ascii_uppercase(), (provider, version, date, inf));
+            }
+            Some(map)
+        })().unwrap_or_default();
+        if initialized_here { unsafe { CoUninitialize(); } }
+        result
+    }
+
     pub(super) fn collect_display_category() -> Result<CategoryCollection<DisplayCategory>, String>
     {
         let started = Instant::now();
@@ -2638,6 +2708,7 @@ mod windows {
             "Não foi possível obter horário UTC para coletar monitores.".to_string()
         })?;
         let mut displays = Vec::new();
+        let driver_map = monitor_driver_map();
         let mut adapter_index = 0;
         while let Some(adapter) = enumerate_display_devices(None, adapter_index) {
             adapter_index += 1;
@@ -2653,6 +2724,19 @@ mod windows {
                     continue;
                 }
                 let device_id = fixed_wide(&monitor.device_id);
+                let driver = driver_map.get(&device_id.to_ascii_uppercase());
+                let driver_provider = driver.and_then(|v| v.0.clone())
+                    .map(|v| observed(v, "WMI/Win32_PnPSignedDriver", "DriverProviderName", &at))
+                    .unwrap_or_else(|| unavailable(&at, "Driver PnP do monitor não encontrado ou provedor não informado."));
+                let driver_version = driver.and_then(|v| v.1.clone())
+                    .map(|v| observed(v, "WMI/Win32_PnPSignedDriver", "DriverVersion", &at))
+                    .unwrap_or_else(|| unavailable(&at, "Versão do driver PnP do monitor não informada."));
+                let driver_date = driver.and_then(|v| v.2.clone())
+                    .map(|v| observed(v, "WMI/Win32_PnPSignedDriver", "DriverDate", &at))
+                    .unwrap_or_else(|| unavailable(&at, "Data do driver PnP do monitor não informada em formato reconhecido."));
+                let driver_inf = driver.and_then(|v| v.3.clone())
+                    .map(|v| observed(v, "WMI/Win32_PnPSignedDriver", "InfName", &at))
+                    .unwrap_or_else(|| unavailable(&at, "INF do driver PnP do monitor não informado."));
                 let edid_result = read_monitor_edid(&device_id);
                 let edid = edid_result.as_ref().ok();
                 let manufacturer = edid
@@ -2759,10 +2843,10 @@ mod windows {
                     ),
                     current_mode: current_display_mode(&adapter_name, &at),
                     native_mode: native_display_mode(edid.map(|value| value.as_slice()), &at),
-                    driver_provider: unavailable(&at, "Associação do driver ao dispositivo PnP do monitor ainda não foi coletada."),
-                    driver_version: unavailable(&at, "Associação do driver ao dispositivo PnP do monitor ainda não foi coletada."),
-                    driver_date: unavailable(&at, "Associação do driver ao dispositivo PnP do monitor ainda não foi coletada."),
-                    driver_inf: unavailable(&at, "Associação do driver ao dispositivo PnP do monitor ainda não foi coletada."),
+                    driver_provider,
+                    driver_version,
+                    driver_date,
+                    driver_inf,
                 });
             }
         }
