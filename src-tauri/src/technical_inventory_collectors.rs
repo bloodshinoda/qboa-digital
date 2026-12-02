@@ -2662,11 +2662,12 @@ mod windows {
                 && !value.eq_ignore_ascii_case("not supported"))
             .then_some(value)
         }
-        
+
         // Canonicaliza representações equivalentes do identificador PnP,
         // preservando os componentes da instância para evitar associação ambígua.
         fn normalize_pnp_device_id(value: &str) -> String {
-            value.trim()
+            value
+                .trim()
                 .trim_start_matches(r"\\?\")
                 .replace('#', r"\")
                 .replace('/', r"\")
