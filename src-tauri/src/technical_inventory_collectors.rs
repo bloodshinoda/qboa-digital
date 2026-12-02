@@ -5,7 +5,8 @@
 
 use crate::technical_inventory::{
     BiosInfo, CategoryCollection, CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind,
-    DisplayCategory, DisplayConnectionState, DisplayInfo, DisplayMode, FirmwareCategory,
+    DisplayCategory, DisplayColorProfile, DisplayColorProfileFormat, DisplayColorProfileScope,
+    DisplayColorProfiles, DisplayConnectionState, DisplayInfo, DisplayMode, FirmwareCategory,
     FirmwareMode, GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo,
     InventoryConfidence, InventoryIssue, InventorySource, InventoryValueState, MachineIdentity,
     MemoryCategory, MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo,
@@ -83,6 +84,23 @@ mod windows {
         allocation_granularity: u32,
         processor_level: u16,
         processor_revision: u16,
+    }
+
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn CreateDCW(
+            driver: *const u16,
+            device: *const u16,
+            output: *const u16,
+            init_data: *const c_void,
+        ) -> isize;
+        fn DeleteDC(device_context: isize) -> i32;
+        fn GetICMProfileW(device_context: isize, size: *mut u32, filename: *mut u16) -> i32;
+        fn EnumICMProfilesW(
+            device_context: isize,
+            callback: Option<unsafe extern "system" fn(*mut u16, isize) -> i32>,
+            parameter: isize,
+        ) -> i32;
     }
 
     #[link(name = "kernel32")]
@@ -2764,6 +2782,183 @@ mod windows {
             .unwrap_or_default()
     }
 
+    unsafe extern "system" fn collect_icm_profile_callback(
+        filename: *mut u16,
+        parameter: isize,
+    ) -> i32 {
+        if filename.is_null() || parameter == 0 {
+            return 1;
+        }
+        let mut length = 0usize;
+        while length < 32_768 && unsafe { *filename.add(length) } != 0 {
+            length += 1;
+        }
+        if length == 0 || length == 32_768 {
+            return 1;
+        }
+        let value = String::from_utf16_lossy(unsafe {
+            std::slice::from_raw_parts(filename, length)
+        })
+        .trim()
+        .to_string();
+        if !value.is_empty() {
+            let profiles = unsafe { &mut *(parameter as *mut Vec<String>) };
+            if !profiles
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(&value))
+            {
+                profiles.push(value);
+            }
+        }
+        1
+    }
+
+    fn display_color_profile_format(path: &str) -> DisplayColorProfileFormat {
+        match path.rsplit_once('.').map(|(_, extension)| extension) {
+            Some(extension) if extension.eq_ignore_ascii_case("icc") => {
+                DisplayColorProfileFormat::Icc
+            }
+            Some(extension) if extension.eq_ignore_ascii_case("icm") => {
+                DisplayColorProfileFormat::Icm
+            }
+            _ => DisplayColorProfileFormat::Unknown,
+        }
+    }
+
+    fn collect_display_color_profiles(device_name: &str, at: &str) -> DisplayColorProfiles {
+        let driver = wide("DISPLAY");
+        let device = wide(device_name);
+        let device_context = unsafe {
+            CreateDCW(
+                driver.as_ptr(),
+                device.as_ptr(),
+                ptr::null(),
+                ptr::null(),
+            )
+        };
+        if device_context == 0 {
+            let note = format!(
+                "Não foi possível abrir o contexto GDI do monitor para consultar perfis ICC/ICM (dispositivo: {device_name})."
+            );
+            return DisplayColorProfiles {
+                default_profile: unavailable(at, &note),
+                profiles: unavailable(at, &note),
+                association_scope: unavailable(
+                    at,
+                    "Escopo efetivo indisponível porque o contexto GDI do monitor não foi aberto.",
+                ),
+            };
+        }
+
+        let mut default_buffer = vec![0u16; 32_768];
+        let mut default_size = default_buffer.len() as u32;
+        let default_path = (unsafe {
+            GetICMProfileW(
+                device_context,
+                &mut default_size,
+                default_buffer.as_mut_ptr(),
+            )
+        } != 0)
+            .then(|| {
+                let length = default_buffer
+                    .iter()
+                    .position(|unit| *unit == 0)
+                    .unwrap_or(default_buffer.len());
+                String::from_utf16_lossy(&default_buffer[..length])
+                    .trim()
+                    .to_string()
+            })
+            .filter(|value| !value.is_empty());
+
+        let mut enumerated_paths = Vec::new();
+        let enumeration_result = unsafe {
+            EnumICMProfilesW(
+                device_context,
+                Some(collect_icm_profile_callback),
+                (&mut enumerated_paths as *mut Vec<String>) as isize,
+            )
+        };
+
+        unsafe {
+            DeleteDC(device_context);
+        }
+
+        let default_profile = default_path
+            .as_ref()
+            .map(|value| observed(value.clone(), "gdi32!GetICMProfileW", "profile_path", at))
+            .unwrap_or_else(|| {
+                unavailable(
+                    at,
+                    "O Windows não informou um perfil ICC/ICM padrão para o contexto deste monitor.",
+                )
+            });
+
+        if enumeration_result < 0 {
+            return DisplayColorProfiles {
+                default_profile,
+                profiles: unavailable(
+                    at,
+                    "EnumICMProfilesW falhou ao enumerar os perfis associados ao contexto do monitor.",
+                ),
+                association_scope: observed(
+                    DisplayColorProfileScope::EffectiveDeviceContext,
+                    "gdi32!CreateDCW",
+                    "effective_device_context",
+                    at,
+                ),
+            };
+        }
+
+        if let Some(default) = &default_path {
+            if !enumerated_paths
+                .iter()
+                .any(|value| value.eq_ignore_ascii_case(default))
+            {
+                enumerated_paths.push(default.clone());
+            }
+        }
+
+        let profiles = enumerated_paths
+            .into_iter()
+            .map(|path| {
+                let is_default = default_path
+                    .as_ref()
+                    .is_some_and(|default| default.eq_ignore_ascii_case(&path));
+                DisplayColorProfile {
+                    format: observed(
+                        display_color_profile_format(&path),
+                        "gdi32!EnumICMProfilesW",
+                        "profile_extension",
+                        at,
+                    ),
+                    path: observed(
+                        path,
+                        "gdi32!EnumICMProfilesW",
+                        "profile_path",
+                        at,
+                    ),
+                    is_default: observed(
+                        is_default,
+                        "gdi32!GetICMProfileW",
+                        "default_profile_path_comparison",
+                        at,
+                    ),
+                }
+            })
+            .collect();
+
+        DisplayColorProfiles {
+            default_profile,
+            profiles: observed(profiles, "gdi32!EnumICMProfilesW", "associated_profiles", at),
+            association_scope: observed(
+                DisplayColorProfileScope::EffectiveDeviceContext,
+                "gdi32!CreateDCW",
+                "effective_device_context",
+                at,
+            ),
+        }
+    }
+
     pub(super) fn collect_display_category() -> Result<CategoryCollection<DisplayCategory>, String>
     {
         let started = Instant::now();
@@ -2926,6 +3121,7 @@ mod windows {
                     ),
                     current_mode: current_display_mode(&adapter_name, &at),
                     native_mode: native_display_mode(edid.map(|value| value.as_slice()), &at),
+                    color_profiles: collect_display_color_profiles(&adapter_name, &at),
                     driver_provider,
                     driver_version,
                     driver_date,
@@ -3483,6 +3679,22 @@ mod windows {
                 r"MONITOR\GSM579C\{4D36E96E-E325-11CE-BFC1-08002BE10318}\0000",
             )
             .is_none());
+        }
+
+        #[test]
+        fn icm_profile_format_is_detected_from_extension_case_insensitively() {
+            assert_eq!(
+                display_color_profile_format(r"C:\Windows\System32\spool\drivers\color\sRGB Color Space Profile.icc"),
+                DisplayColorProfileFormat::Icc
+            );
+            assert_eq!(
+                display_color_profile_format(r"C:\Profiles\legacy-monitor.ICM"),
+                DisplayColorProfileFormat::Icm
+            );
+            assert_eq!(
+                display_color_profile_format(r"C:\Profiles\profile.bin"),
+                DisplayColorProfileFormat::Unknown
+            );
         }
 
         #[test]
