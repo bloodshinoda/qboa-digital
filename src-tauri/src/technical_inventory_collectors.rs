@@ -2650,7 +2650,7 @@ mod windows {
         if !matches!(class, "MONITOR" | "DISPLAY") || hardware.is_empty() {
             return None;
         }
-        Some(format!("{class}\\{hardware}"))
+        Some(hardware.to_string())
     }
 
     type MonitorDriverFields = (
