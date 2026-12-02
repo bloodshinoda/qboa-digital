@@ -2309,9 +2309,7 @@ mod windows {
     fn read_monitor_edid(device_id: &str) -> Result<Vec<u8>, (u32, String)> {
         let hardware_id = monitor_registry_hardware_id(device_id)
             .ok_or_else(|| (87, format!("identificador PnP inválido: {device_id}")))?;
-        let enum_path = format!(
-            r"SYSTEM\CurrentControlSet\Enum\DISPLAY\{hardware_id}"
-        );
+        let enum_path = format!(r"SYSTEM\CurrentControlSet\Enum\DISPLAY\{hardware_id}");
         let enum_path_wide = wide(&enum_path);
         let mut device_key = 0isize;
         let open_result = unsafe {
