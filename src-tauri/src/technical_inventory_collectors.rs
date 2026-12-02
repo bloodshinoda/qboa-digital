@@ -2269,7 +2269,7 @@ mod windows {
     }
 
     fn monitor_registry_hardware_id(device_id: &str) -> Option<String> {
-        let normalized = device_id.replace('/', r"\\");
+        let normalized = device_id.replace('/', r"\");
         let mut parts = normalized.split('\\');
         let prefix = parts.next()?.to_ascii_uppercase();
         if prefix != "MONITOR" && prefix != "DISPLAY" {
@@ -2310,7 +2310,7 @@ mod windows {
         let hardware_id = monitor_registry_hardware_id(device_id)
             .ok_or_else(|| (87, format!("identificador PnP inválido: {device_id}")))?;
         let enum_path = format!(
-            r"SYSTEM\\CurrentControlSet\\Enum\\DISPLAY\\{hardware_id}"
+            r"SYSTEM\CurrentControlSet\Enum\DISPLAY\{hardware_id}"
         );
         let enum_path_wide = wide(&enum_path);
         let mut device_key = 0isize;
@@ -2352,7 +2352,7 @@ mod windows {
                 break;
             }
             let instance = String::from_utf16_lossy(&instance_name[..name_length as usize]);
-            let candidate_path = format!(r"{enum_path}\\{instance}\\Device Parameters");
+            let candidate_path = format!(r"{enum_path}\{instance}\Device Parameters");
             match read_edid_from_registry_path(&candidate_path) {
                 Ok(bytes) => {
                     unsafe { RegCloseKey(device_key) };
