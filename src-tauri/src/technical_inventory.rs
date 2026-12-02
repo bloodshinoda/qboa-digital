@@ -1098,6 +1098,11 @@ pub struct DisplayInfo {
     pub is_primary: Observed<bool>,
     pub current_mode: Observed<DisplayMode>,
     pub native_mode: Observed<DisplayMode>,
+    /// Driver associado ao dispositivo PnP do monitor; não é o driver do adaptador gráfico.
+    pub driver_provider: Observed<String>,
+    pub driver_version: Observed<String>,
+    pub driver_date: Observed<String>,
+    pub driver_inf: Observed<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
