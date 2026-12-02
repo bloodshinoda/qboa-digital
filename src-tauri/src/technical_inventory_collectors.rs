@@ -2764,8 +2764,7 @@ mod windows {
                     let monitor_candidates = driver_map
                         .iter()
                         .filter(|(id, _)| {
-                            id.starts_with("MONITOR\\")
-                                || id.starts_with("DISPLAY\\")
+                            id.starts_with("MONITOR\\") || id.starts_with("DISPLAY\\")
                         })
                         .map(|(id, fields)| {
                             format!(
@@ -2776,9 +2775,7 @@ mod windows {
                         .collect::<Vec<_>>();
                     let related_candidates = monitor_candidates
                         .iter()
-                        .filter(|candidate| {
-                            candidate.to_ascii_uppercase().contains("GSM579C")
-                        })
+                        .filter(|candidate| candidate.to_ascii_uppercase().contains("GSM579C"))
                         .cloned()
                         .collect::<Vec<_>>();
                     let exact_candidate = driver_map
