@@ -5,14 +5,14 @@
 
 use crate::technical_inventory::{
     AudioDeviceInfo, AudioDeviceRole, AudioEndpointApoInfo, AudioEnhancementEndpointInfo,
-    AudioEnhancementsCategory, AudioPeripheralCategory, BiosInfo, CategoryCollection, CpuArchitecture, CpuCategory,
-    CpuInstructionSet, DeviceKind, DisplayCategory, DisplayColorProfile, DisplayColorProfileFormat,
-    DisplayColorProfileScope, DisplayColorProfiles, DisplayConnectionState, DisplayInfo,
-    DisplayMode, FirmwareCategory, FirmwareMode, GpuAdapterInfo, GpuAdapterKind, GpuCategory,
-    GraphicsApiInfo, InventoryConfidence, InventoryIssue, InventorySource, InventoryValueState,
-    MachineIdentity, MemoryCategory, MemoryFormFactor, MemoryModuleInfo, MemoryTechnology,
-    MotherboardInfo, Observed, OsArchitecture, ProcessorInfo, Sensitive, SensitiveDataKind,
-    SystemCategory, TpmInfo,
+    AudioEnhancementsCategory, AudioPeripheralCategory, BiosInfo, CategoryCollection,
+    CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind, DisplayCategory,
+    DisplayColorProfile, DisplayColorProfileFormat, DisplayColorProfileScope, DisplayColorProfiles,
+    DisplayConnectionState, DisplayInfo, DisplayMode, FirmwareCategory, FirmwareMode,
+    GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo, InventoryConfidence,
+    InventoryIssue, InventorySource, InventoryValueState, MachineIdentity, MemoryCategory,
+    MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo, Observed,
+    OsArchitecture, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory, TpmInfo,
 };
 use std::time::Instant;
 
@@ -630,7 +630,9 @@ mod windows {
         read_registry_dword(&path, "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5")
     }
 
-    fn audio_apo_property_key(pid: u32) -> ::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY {
+    fn audio_apo_property_key(
+        pid: u32,
+    ) -> ::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY {
         use ::windows::core::GUID;
         use ::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 
@@ -655,8 +657,8 @@ mod windows {
         store: &::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore,
         pid: u32,
     ) -> Vec<String> {
-        use ::windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
         use ::windows::Win32::System::Com::CoTaskMemFree;
+        use ::windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
 
         let key = audio_apo_property_key(pid);
         let Ok(value) = (unsafe { store.GetValue(&key) }) else {
@@ -680,7 +682,12 @@ mod windows {
         let path = format!("SOFTWARE\\Classes\\CLSID\\{clsid}");
         read_registry_string(&path, "")
             .map(|name| observed(name, "Windows COM Registry", "CLSID default value", at))
-            .unwrap_or_else(|| unavailable(at, "O CLSID foi identificado, mas não há nome amigável registrado."))
+            .unwrap_or_else(|| {
+                unavailable(
+                    at,
+                    "O CLSID foi identificado, mas não há nome amigável registrado.",
+                )
+            })
     }
 
     fn collect_audio_enhancements_on_com_thread(
