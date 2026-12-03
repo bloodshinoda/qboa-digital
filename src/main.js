@@ -3688,6 +3688,10 @@ async function loadAudioInventory() {
   const list = document.getElementById("audio-inventory-list");
   const refresh = document.getElementById("audio-inventory-refresh");
   if (!summary || !list || !refresh) return;
+  if (refresh.dataset.bound !== "true") {
+    refresh.addEventListener("click", () => { void loadAudioInventory(); });
+    refresh.dataset.bound = "true";
+  }
   refresh.disabled = true;
   summary.textContent = "Consultando endpoints, drivers e aprimoramentos…";
   list.replaceChildren();
