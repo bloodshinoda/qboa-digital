@@ -4,8 +4,8 @@
 //! Não executa PowerShell, não altera o sistema e não depende de Capacidades.
 
 use crate::technical_inventory::{
-    AudioDeviceInfo, AudioDeviceRole, AudioEnhancementEndpointInfo, AudioEnhancementsCategory,
-    AudioPeripheralCategory, BiosInfo, CategoryCollection, CpuArchitecture, CpuCategory,
+    AudioDeviceInfo, AudioDeviceRole, AudioEndpointApoInfo, AudioEnhancementEndpointInfo,
+    AudioEnhancementsCategory, AudioPeripheralCategory, BiosInfo, CategoryCollection, CpuArchitecture, CpuCategory,
     CpuInstructionSet, DeviceKind, DisplayCategory, DisplayColorProfile, DisplayColorProfileFormat,
     DisplayColorProfileScope, DisplayColorProfiles, DisplayConnectionState, DisplayInfo,
     DisplayMode, FirmwareCategory, FirmwareMode, GpuAdapterInfo, GpuAdapterKind, GpuCategory,
@@ -630,6 +630,59 @@ mod windows {
         read_registry_dword(&path, "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5")
     }
 
+    fn audio_apo_property_key(pid: u32) -> ::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY {
+        use ::windows::core::GUID;
+        use ::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
+
+        PROPERTYKEY {
+            fmtid: GUID::from_u128(0xd04e05a6_594b_4fb6_a80d_01af5eed7d1d),
+            pid,
+        }
+    }
+
+    fn audio_apo_property_label(pid: u32) -> Option<(&'static str, &'static str)> {
+        match pid {
+            1 => Some(("pre_mix", "PKEY_FX_PreMixEffectClsid")),
+            2 => Some(("post_mix", "PKEY_FX_PostMixEffectClsid")),
+            5 => Some(("stream", "PKEY_FX_StreamEffectClsid")),
+            6 => Some(("mode", "PKEY_FX_ModeEffectClsid")),
+            7 => Some(("endpoint", "PKEY_FX_EndpointEffectClsid")),
+            _ => None,
+        }
+    }
+
+    fn audio_apo_clsid_values(
+        store: &::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore,
+        pid: u32,
+    ) -> Vec<String> {
+        use ::windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
+        use ::windows::Win32::System::Com::CoTaskMemFree;
+
+        let key = audio_apo_property_key(pid);
+        let Ok(value) = (unsafe { store.GetValue(&key) }) else {
+            return Vec::new();
+        };
+        let Ok(raw) = (unsafe { PropVariantToStringAlloc(&value) }) else {
+            return Vec::new();
+        };
+        let text = unsafe { raw.to_string() }.unwrap_or_default();
+        unsafe { CoTaskMemFree(Some(raw.0 as *const c_void)) };
+        text.split(';')
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| value.trim_matches(['{', '}']).to_ascii_uppercase())
+            .filter(|value| value.len() == 36 && value.chars().filter(|ch| *ch == '-').count() == 4)
+            .map(|value| format!("{{{value}}}"))
+            .collect()
+    }
+
+    fn audio_apo_friendly_name(clsid: &str) -> Observed<String> {
+        let path = format!("CLSID\\{clsid}");
+        read_registry_string(&path, "") 
+            .map(|name| observed(name, "Windows COM Registry", "CLSID default value", &now_utc().unwrap_or_default()))
+            .unwrap_or_else(|| unavailable(&now_utc().unwrap_or_default(), "O CLSID foi identificado, mas não há nome amigável registrado."))
+    }
+
     fn collect_audio_enhancements_on_com_thread(
     ) -> Result<CategoryCollection<AudioEnhancementsCategory>, String> {
         use ::windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
@@ -770,6 +823,22 @@ mod windows {
                         &at,
                         "O endpoint não expôs PKEY_AudioEndpoint_Disable_SysFx; isso não significa que os aprimoramentos estejam desativados.",
                     ));
+                let mut effects = Vec::new();
+                if let Some(store) = property_store.as_ref() {
+                    for pid in [1, 2, 5, 6, 7] {
+                        let Some((category, property)) = audio_apo_property_label(pid) else {
+                            continue;
+                        };
+                        for clsid in audio_apo_clsid_values(store, pid) {
+                            effects.push(AudioEndpointApoInfo {
+                                category: category.into(),
+                                name: audio_apo_friendly_name(&clsid),
+                                clsid,
+                                property: property.into(),
+                            });
+                        }
+                    }
+                }
                 endpoints.push(AudioEnhancementEndpointInfo {
                     name,
                     device_id,
@@ -781,6 +850,7 @@ mod windows {
                     ),
                     state,
                     system_effects_disabled,
+                    effects,
                 });
             }
         }
@@ -803,7 +873,7 @@ mod windows {
             data,
             issues,
             warnings: vec![
-                "Esta coleta lê somente o sinalizador global PKEY_AudioEndpoint_Disable_SysFx. Ela não enumera efeitos APO individuais nem altera configurações.".into(),
+                "Esta coleta consulta IPropertyStore para identificar CLSIDs APO declarados pelo driver e lê o sinalizador global de efeitos. A presença de um APO não garante que esteja ativo no fluxo atual; nenhuma configuração é alterada.".into(),
             ],
         })
     }
