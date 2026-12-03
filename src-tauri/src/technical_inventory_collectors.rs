@@ -1617,7 +1617,7 @@ mod windows {
 
             let language = BSTR::from("WQL");
             let query = BSTR::from(
-                "SELECT IsEnabled_InitialValue, IsActivated_InitialValue, SpecVersion, ManufacturerId FROM Win32_Tpm",
+                "SELECT __PATH, __RELPATH, IsEnabled_InitialValue, IsActivated_InitialValue, SpecVersion, ManufacturerId FROM Win32_Tpm",
             );
             let enumerator: IEnumWbemClassObject = unsafe {
                 services.ExecQuery(
@@ -1677,31 +1677,61 @@ mod windows {
                     )
                 });
 
-            let ready = property_string(object, w!("__PATH"))
-                .and_then(|path| {
-                    let path = BSTR::from(path);
-                    let method = BSTR::from("IsReady");
-                    let mut output: Option<IWbemClassObject> = None;
-                    unsafe {
-                        services.ExecMethod(
-                            &path,
-                            &method,
-                            WBEM_GENERIC_FLAG_TYPE(0),
-                            None,
-                            None,
-                            Some(&mut output),
-                            None,
-                        )
-                    }
-                    .ok()?;
-                    let output = output?;
-                    property_bool(&output, w!("IsReady"))
+            let ready_result = (|| -> Result<bool, String> {
+                let object_path = property_string(object, w!("__PATH"))
+                    .or_else(|| {
+                        property_string(object, w!("__RELPATH")).map(|relative_path| {
+                            format!(
+                                "ROOT\\CIMV2\\Security\\MicrosoftTpm:{relative_path}"
+                            )
+                        })
+                    })
+                    .ok_or_else(|| {
+                        "O provedor não retornou __PATH nem __RELPATH para a instância Win32_Tpm."
+                            .to_string()
+                    })?;
+
+                let path = BSTR::from(object_path.as_str());
+                let method = BSTR::from("IsReady");
+                let mut output: Option<IWbemClassObject> = None;
+                unsafe {
+                    services.ExecMethod(
+                        &path,
+                        &method,
+                        WBEM_GENERIC_FLAG_TYPE(0),
+                        None,
+                        None,
+                        Some(&mut output),
+                        None,
+                    )
+                }
+                .map_err(|error| format!("ExecMethod(Win32_Tpm::IsReady): {error}"))?;
+
+                let output = output.ok_or_else(|| {
+                    "ExecMethod(Win32_Tpm::IsReady) não retornou objeto de saída.".to_string()
+                })?;
+                let return_value = property_u32(&output, w!("ReturnValue")).ok_or_else(|| {
+                    "O método IsReady não retornou o campo ReturnValue.".to_string()
+                })?;
+                if return_value != 0 {
+                    return Err(format!(
+                        "Win32_Tpm::IsReady retornou código WMI {return_value}."
+                    ));
+                }
+
+                property_bool(&output, w!("IsReady")).ok_or_else(|| {
+                    "O método IsReady foi executado, mas não retornou o campo booleano IsReady."
+                        .to_string()
                 })
-                .map(|value| observed(value, "WMI/Win32_Tpm::IsReady", "IsReady", at))
-                .unwrap_or_else(|| unavailable(
+            })();
+
+            let ready = match ready_result {
+                Ok(value) => observed(value, "WMI/Win32_Tpm::IsReady", "IsReady", at),
+                Err(error) => unavailable(
                     at,
-                    "O método Win32_Tpm::IsReady não pôde ser consultado; pode exigir privilégios administrativos.",
-                ));
+                    &format!("Não foi possível consultar Win32_Tpm::IsReady: {error}"),
+                ),
+            };
 
             Ok(TpmInfo {
                 present: observed(true, "WMI/Win32_Tpm", "instância detectada", at),
