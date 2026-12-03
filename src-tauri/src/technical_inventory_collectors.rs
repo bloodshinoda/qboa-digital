@@ -310,12 +310,11 @@ mod windows {
         role: AudioDeviceRole,
         role_name: &str,
         default_ids: &std::collections::HashSet<String>,
-        driver_map: &std::collections::HashMap<String, MonitorDriverFields>,
+        driver_map: &std::collections::HashMap<String, PnpDriverFields>,
         at: &str,
     ) -> Result<(Vec<AudioDeviceInfo>, Vec<InventoryIssue>), String> {
         use ::windows::Win32::Devices::FunctionDiscovery::{
-            PKEY_Device_DeviceDesc, PKEY_Device_DriverVersion, PKEY_Device_FriendlyName,
-            PKEY_Device_Manufacturer,
+            PKEY_Device_DeviceDesc, PKEY_Device_FriendlyName,
         };
         use ::windows::Win32::Media::Audio::{IMMDevice, DEVICE_STATEMASK_ALL};
         use ::windows::Win32::System::Com::STGM_READ;
@@ -515,7 +514,7 @@ mod windows {
         let render_defaults = default_audio_endpoint_ids(&enumerator, eRender);
         let capture_defaults = default_audio_endpoint_ids(&enumerator, eCapture);
         // Consulta única por coleta; os metadados são associados somente por PnP ID exato.
-        let driver_map = monitor_driver_map();
+        let driver_map = pnp_driver_map();
 
         let mut audio_devices = Vec::new();
         let mut issues = Vec::new();
@@ -3109,7 +3108,7 @@ mod windows {
         Some(hardware.to_string())
     }
 
-    type MonitorDriverFields = (
+    type PnpDriverFields = (
         Option<String>,
         Option<String>,
         Option<String>,
@@ -3117,9 +3116,9 @@ mod windows {
     );
 
     fn find_monitor_driver<'a>(
-        drivers: &'a std::collections::HashMap<String, MonitorDriverFields>,
+        drivers: &'a std::collections::HashMap<String, PnpDriverFields>,
         device_id: &str,
-    ) -> Option<&'a MonitorDriverFields> {
+    ) -> Option<&'a PnpDriverFields> {
         let normalized = normalize_pnp_device_id(device_id);
         if let Some(driver) = drivers.get(&normalized) {
             return Some(driver);
@@ -3136,7 +3135,7 @@ mod windows {
         Some(matched.1)
     }
 
-    fn monitor_driver_map() -> std::collections::HashMap<String, MonitorDriverFields> {
+    fn pnp_driver_map() -> std::collections::HashMap<String, PnpDriverFields> {
         use ::windows::core::{BSTR, PCWSTR};
         use ::windows::Win32::System::Com::{
             CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize,
@@ -3409,7 +3408,7 @@ mod windows {
             "Não foi possível obter horário UTC para coletar monitores.".to_string()
         })?;
         let mut displays = Vec::new();
-        let driver_map = monitor_driver_map();
+        let driver_map = pnp_driver_map();
         let warnings = Vec::new();
         let mut adapter_index = 0;
         while let Some(adapter) = enumerate_display_devices(None, adapter_index) {
