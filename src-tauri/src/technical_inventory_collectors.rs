@@ -4441,7 +4441,8 @@ pub(crate) fn collect_audio_enhancements_category(
 }
 
 #[cfg(not(target_os = "windows"))]
-pub(crate) fn collect_audio_enhancements_category() -> Result<CategoryCollection<AudioEnhancementsCategory>, String> {
+pub(crate) fn collect_audio_enhancements_category(
+) -> Result<CategoryCollection<AudioEnhancementsCategory>, String> {
     Err("Os aprimoramentos de áudio estão disponíveis somente no Windows.".into())
 }
 
