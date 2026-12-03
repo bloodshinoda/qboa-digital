@@ -1681,9 +1681,7 @@ mod windows {
                 let object_path = property_string(object, w!("__PATH"))
                     .or_else(|| {
                         property_string(object, w!("__RELPATH")).map(|relative_path| {
-                            format!(
-                                "ROOT\\CIMV2\\Security\\MicrosoftTpm:{relative_path}"
-                            )
+                            format!("ROOT\\CIMV2\\Security\\MicrosoftTpm:{relative_path}")
                         })
                     })
                     .ok_or_else(|| {
