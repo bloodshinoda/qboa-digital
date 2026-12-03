@@ -618,7 +618,10 @@ mod windows {
             .split('}')
             .next()?
             .trim_start_matches('{');
-        (!guid.is_empty()).then(|| guid.to_string())
+        let valid = guid.len() == 36
+            && guid.chars().filter(|ch| *ch == '-').count() == 4
+            && guid.chars().all(|ch| ch.is_ascii_hexdigit() || ch == '-');
+        valid.then(|| guid.to_string())
     }
 
     fn audio_endpoint_system_effects_disabled(endpoint_id: &str, flow: &str) -> Option<u32> {
@@ -628,16 +631,6 @@ mod windows {
         );
         // PKEY_AudioEndpoint_Disable_SysFx = {1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E}, PID 5.
         read_registry_dword(&path, "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5")
-    }
-
-    fn audio_apo_property_key(pid: u32) -> ::windows::Win32::Foundation::PROPERTYKEY {
-        use ::windows::core::GUID;
-        use ::windows::Win32::Foundation::PROPERTYKEY;
-
-        PROPERTYKEY {
-            fmtid: GUID::from_u128(0xd04e05a6_594b_4fb6_a80d_01af5eed7d1d),
-            pid,
-        }
     }
 
     fn audio_apo_property_label(pid: u32) -> Option<(&'static str, &'static str)> {
