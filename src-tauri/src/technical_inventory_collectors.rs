@@ -197,6 +197,22 @@ mod windows {
         value.filter(|value| !value.trim().is_empty())
     }
 
+    fn audio_endpoint_pnp_id(endpoint_id: &str) -> Option<String> {
+        let guid = endpoint_id.rsplit("}.").next()?.trim_matches(['{', '}']);
+        let sub_key = wide(&format!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\Render\\{{{guid}}}"));
+        let value_name = wide("{b3f8fa53-0004-438e-9003-51a46e139bfc},2");
+        let mut buffer = [0u16; 2048];
+        let mut size = (buffer.len() * 2) as u32;
+        let mut value_type = 0u32;
+        let status = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, sub_key.as_ptr(), value_name.as_ptr(),
+            RRF_RT_REG_SZ, &mut value_type, buffer.as_mut_ptr() as *mut c_void, &mut size) };
+        if status != 0 || value_type != 1 { return None; }
+        let raw = String::from_utf16_lossy(&buffer[..(size as usize / 2).min(buffer.len())]);
+        let value = raw.trim_matches(char::from(0)).trim();
+        let value = value.strip_prefix("{1}.").unwrap_or(value);
+        (!value.is_empty()).then(|| value.to_string())
+    }
+
     fn audio_property_string(
         store: &::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore,
         key: &::windows::Win32::Foundation::PROPERTYKEY,
@@ -352,6 +368,12 @@ mod windows {
                     unavailable(at, "IMMDevice::GetId não retornou o ID do endpoint.")
                 });
 
+            let pnp_device_id = endpoint_id.as_deref()
+                .and_then(audio_endpoint_pnp_id)
+                .map(|id| observed(Sensitive { value: id, classification: SensitiveDataKind::PnpInstanceId },
+                    "Registro MMDevices", "Properties/{b3f8fa53-0004-438e-9003-51a46e139bfc},2", at))
+                .unwrap_or_else(|| unavailable(at, "O registro MMDevices não forneceu o identificador PnP associado ao endpoint."));
+
             let is_default = endpoint_id
                 .as_ref()
                 .map(|id| {
@@ -391,6 +413,7 @@ mod windows {
                 name,
                 manufacturer,
                 device_id,
+                pnp_device_id,
                 device_role: identified(
                     role.clone(),
                     "MMDevice API",
