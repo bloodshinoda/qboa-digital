@@ -1040,6 +1040,24 @@ mod windows {
             .unwrap_or_else(|| unavailable(at, "Valor não informado pelo Registro do Windows."))
     }
 
+    fn normalize_windows_product_name(
+        registry_name: Observed<String>,
+        edition: &Observed<String>,
+        build: &Observed<u32>,
+        at: &str,
+    ) -> Observed<String> {
+        if edition.value.as_deref() == Some("IoTEnterpriseS") && build.value == Some(26100) {
+            observed(
+                "Windows 11 IoT Enterprise LTSC 2024".to_string(),
+                "Windows identity normalization",
+                "EditionID=IoTEnterpriseS + CurrentBuildNumber=26100",
+                at,
+            )
+        } else {
+            registry_name
+        }
+    }
+
     fn registry_dword(name: &str, at: &str) -> Observed<u32> {
         read_registry_dword(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", name)
             .map(|value| observed(value, "Windows Registry", name, at))
@@ -3873,7 +3891,7 @@ mod windows {
         let started_at = now_utc().ok_or_else(|| {
             "Não foi possível obter o horário UTC do Windows para iniciar o inventário.".to_string()
         })?;
-        let os_name = registry_string("ProductName", &started_at);
+        let registry_product_name = registry_string("ProductName", &started_at);
         let os_edition = registry_string("EditionID", &started_at);
         let os_version = os_version(&started_at);
         let display_version = registry_string("DisplayVersion", &started_at);
@@ -3886,6 +3904,12 @@ mod windows {
             Some(value) => observed(value, "Windows Registry", "CurrentBuildNumber", &started_at),
             None => unavailable(&started_at, "Build numérico não informado pelo Registro."),
         };
+        let os_name = normalize_windows_product_name(
+            registry_product_name,
+            &os_edition,
+            &build_number,
+            &started_at,
+        );
         let ubr = registry_dword("UBR", &started_at);
         let architecture = architecture(&started_at);
         let ui_language = ui_language(&started_at);
@@ -3947,6 +3971,46 @@ mod windows {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn normalizes_windows_11_iot_enterprise_ltsc_2024_legacy_product_name() {
+            let at = "2026-12-03T20:34:42Z";
+            let raw = observed(
+                "Windows 10 IoT Enterprise LTSC 2024".to_string(),
+                "Windows Registry",
+                "ProductName",
+                at,
+            );
+            let edition = observed("IoTEnterpriseS".to_string(), "Windows Registry", "EditionID", at);
+            let build = observed(26100u32, "Windows Registry", "CurrentBuildNumber", at);
+
+            let normalized = normalize_windows_product_name(raw, &edition, &build, at);
+
+            assert_eq!(
+                normalized.value.as_deref(),
+                Some("Windows 11 IoT Enterprise LTSC 2024")
+            );
+            assert_eq!(
+                normalized.source.as_ref().map(|source| source.provider.as_str()),
+                Some("Windows identity normalization")
+            );
+        }
+
+        #[test]
+        fn preserves_registry_product_name_when_identity_does_not_match_known_mapping() {
+            let at = "2026-12-03T20:34:42Z";
+            let raw = observed("Windows 10 Pro".to_string(), "Windows Registry", "ProductName", at);
+            let edition = observed("Professional".to_string(), "Windows Registry", "EditionID", at);
+            let build = observed(19045u32, "Windows Registry", "CurrentBuildNumber", at);
+
+            let normalized = normalize_windows_product_name(raw, &edition, &build, at);
+
+            assert_eq!(normalized.value.as_deref(), Some("Windows 10 Pro"));
+            assert_eq!(
+                normalized.source.as_ref().map(|source| source.provider.as_str()),
+                Some("Windows Registry")
+            );
+        }
 
         #[test]
         fn smbios_memory_type_uses_raw_type17_values() {
