@@ -310,6 +310,7 @@ mod windows {
         role: AudioDeviceRole,
         role_name: &str,
         default_ids: &std::collections::HashSet<String>,
+        driver_map: &std::collections::HashMap<String, MonitorDriverFields>,
         at: &str,
     ) -> Result<(Vec<AudioDeviceInfo>, Vec<InventoryIssue>), String> {
         use ::windows::Win32::Devices::FunctionDiscovery::{
@@ -369,18 +370,29 @@ mod windows {
                     at,
                 )
             };
-            let manufacturer = audio_property_observed(
-                property_store.as_ref(),
-                &PKEY_Device_Manufacturer,
-                "PKEY_Device_Manufacturer",
-                at,
-            );
-            let driver_version = audio_property_observed(
-                property_store.as_ref(),
-                &PKEY_Device_DriverVersion,
-                "PKEY_Device_DriverVersion",
-                at,
-            );
+            // O PropertyStore do endpoint MMDevice nem sempre expõe os dados
+            // do driver. Enriquecemos usando a instância PnP associada no registro
+            // MMDevices e a tabela Win32_PnPSignedDriver, sem inferir pelo nome.
+            let pnp_id = endpoint_id
+                .as_deref()
+                .and_then(audio_endpoint_pnp_id);
+            let driver = pnp_id
+                .as_deref()
+                .and_then(|id| driver_map.get(&normalize_pnp_device_id(id)));
+            let manufacturer = driver
+                .and_then(|fields| fields.0.clone())
+                .map(|value| observed(value, "WMI/Win32_PnPSignedDriver", "DriverProviderName", at))
+                .unwrap_or_else(|| unavailable(
+                    at,
+                    "O provedor do driver não foi encontrado para a instância PnP associada ao endpoint.",
+                ));
+            let driver_version = driver
+                .and_then(|fields| fields.1.clone())
+                .map(|value| observed(value, "WMI/Win32_PnPSignedDriver", "DriverVersion", at))
+                .unwrap_or_else(|| unavailable(
+                    at,
+                    "A versão do driver não foi encontrada para a instância PnP associada ao endpoint.",
+                ));
 
             let device_id = endpoint_id
                 .as_ref()
@@ -399,11 +411,20 @@ mod windows {
                     unavailable(at, "IMMDevice::GetId não retornou o ID do endpoint.")
                 });
 
-            let pnp_device_id = endpoint_id.as_deref()
-                .and_then(audio_endpoint_pnp_id)
-                .map(|id| observed(Sensitive { value: id, classification: SensitiveDataKind::PnpInstanceId },
-                    "Registro MMDevices", "Properties/{b3f8fa53-0004-438e-9003-51a46e139bfc},2", at))
-                .unwrap_or_else(|| unavailable(at, "O registro MMDevices não forneceu o identificador PnP associado ao endpoint."));
+            let pnp_device_id = pnp_id
+                .map(|id| observed(
+                    Sensitive {
+                        value: id,
+                        classification: SensitiveDataKind::PnpInstanceId,
+                    },
+                    "Registro MMDevices",
+                    "Properties/{b3f8fa53-0004-438e-9003-51a46e139bfc},2",
+                    at,
+                ))
+                .unwrap_or_else(|| unavailable(
+                    at,
+                    "O registro MMDevices não forneceu o identificador PnP associado ao endpoint.",
+                ));
 
             let is_default = endpoint_id
                 .as_ref()
@@ -493,6 +514,8 @@ mod windows {
 
         let render_defaults = default_audio_endpoint_ids(&enumerator, eRender);
         let capture_defaults = default_audio_endpoint_ids(&enumerator, eCapture);
+        // Consulta única por coleta; os metadados são associados somente por PnP ID exato.
+        let driver_map = monitor_driver_map();
 
         let mut audio_devices = Vec::new();
         let mut issues = Vec::new();
@@ -502,6 +525,7 @@ mod windows {
             AudioDeviceRole::Output,
             "eRender",
             &render_defaults,
+            &driver_map,
             &at,
         );
         match render {
@@ -527,6 +551,7 @@ mod windows {
             AudioDeviceRole::Input,
             "eCapture",
             &capture_defaults,
+            &driver_map,
             &at,
         );
         match capture {
