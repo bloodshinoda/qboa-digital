@@ -55,6 +55,10 @@ let gpuInventorySnapshot = null;
 let displayInventorySnapshot = null;
 let audioInventorySnapshot = null;
 let audioEnhancementsSnapshot = null;
+let audioBalanceContext = null;
+let audioBalanceSweepTimer = null;
+let audioBalancePointerActive = false;
+let audioBalanceLastPingAt = 0;
 let deadPixelSession = null;
 let capabilityInventoryCache = null;
 let capabilityInventoryRequest = null;
@@ -3683,11 +3687,167 @@ function renderAudioInventory(peripheralsSnapshot, enhancementsSnapshot) {
   if (defaultCount === 0) note.textContent += " O Windows não informou um endpoint padrão nesta coleta.";
 }
 
+
+function audioBalancePositionLabel(position) {
+  const value = Math.round(Number(position));
+  if (value === 50) return "Centro · 50% / 50%";
+  if (value < 50) return (100 - value * 2) + "% esquerda";
+  return ((value - 50) * 2) + "% direita";
+}
+
+function updateAudioBalanceVisual(position) {
+  const slider = document.getElementById("audio-balance-slider");
+  const left = document.getElementById("audio-balance-left-fill");
+  const right = document.getElementById("audio-balance-right-fill");
+  const readout = document.getElementById("audio-balance-position");
+  if (!slider || !left || !right || !readout) return;
+  const value = Math.max(0, Math.min(100, Number(position) || 0));
+  left.style.width = (100 - value) + "%";
+  right.style.width = value + "%";
+  readout.textContent = value === 50
+    ? "Centro · 50% / 50%"
+    : value < 50
+      ? (100 - value) + "% esquerda · " + value + "% direita"
+      : (100 - value) + "% esquerda · " + value + "% direita";
+  slider.setAttribute("aria-valuetext", audioBalancePositionLabel(value));
+}
+
+function getAudioBalanceContext() {
+  if (audioBalanceContext) return audioBalanceContext;
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) throw new Error("Este ambiente não oferece suporte à reprodução de áudio pelo navegador.");
+  audioBalanceContext = new AudioContextClass();
+  return audioBalanceContext;
+}
+
+async function playAudioBalancePing(position) {
+  const context = getAudioBalanceContext();
+  if (context.state === "suspended") await context.resume();
+  const normalized = Math.max(0, Math.min(100, Number(position) || 0));
+  const now = context.currentTime;
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+  const panner = context.createStereoPanner();
+  oscillator.type = "sine";
+  oscillator.frequency.setValueAtTime(880, now);
+  panner.pan.setValueAtTime((normalized - 50) / 50, now);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(0.14, now + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.115);
+  oscillator.connect(gain);
+  gain.connect(panner);
+  panner.connect(context.destination);
+  oscillator.start(now);
+  oscillator.stop(now + 0.12);
+  oscillator.addEventListener("ended", () => {
+    oscillator.disconnect();
+    gain.disconnect();
+    panner.disconnect();
+  }, { once: true });
+}
+
+function setAudioBalanceSweepActive(active) {
+  const card = document.getElementById("audio-balance-card");
+  const slider = document.getElementById("audio-balance-slider");
+  const start = document.getElementById("audio-balance-sweep");
+  const stop = document.getElementById("audio-balance-stop");
+  if (!card || !slider || !start || !stop) return;
+  card.classList.add("qboa-activity-target");
+  card.dataset.activity = active ? "working" : "idle";
+  slider.disabled = active;
+  start.hidden = active;
+  stop.hidden = !active;
+}
+
+function stopAudioBalanceSweep(message = "Varredura interrompida.") {
+  if (audioBalanceSweepTimer !== null) {
+    window.clearInterval(audioBalanceSweepTimer);
+    audioBalanceSweepTimer = null;
+  }
+  setAudioBalanceSweepActive(false);
+  const status = document.getElementById("audio-balance-status");
+  if (status) status.textContent = message;
+}
+
+async function startAudioBalanceSweep() {
+  if (audioBalanceSweepTimer !== null) return;
+  const slider = document.getElementById("audio-balance-slider");
+  const status = document.getElementById("audio-balance-status");
+  if (!slider || !status) return;
+  try {
+    const context = getAudioBalanceContext();
+    if (context.state === "suspended") await context.resume();
+  } catch (error) {
+    status.textContent = "Não foi possível iniciar o teste: " + String(error);
+    return;
+  }
+  stopAudioBalanceSweep("");
+  let position = 0;
+  slider.value = "0";
+  updateAudioBalanceVisual(position);
+  setAudioBalanceSweepActive(true);
+  status.textContent = "Varredura em andamento: esquerda para direita.";
+  void playAudioBalancePing(position).catch((error) => {
+    stopAudioBalanceSweep("Falha ao reproduzir o ping: " + String(error));
+  });
+  audioBalanceSweepTimer = window.setInterval(() => {
+    position = Math.min(100, position + 2);
+    slider.value = String(position);
+    updateAudioBalanceVisual(position);
+    void playAudioBalancePing(position).catch((error) => {
+      stopAudioBalanceSweep("Falha ao reproduzir o ping: " + String(error));
+    });
+    if (position >= 100) {
+      stopAudioBalanceSweep("Varredura concluída. Use o controle manual para repetir posições.");
+    }
+  }, 95);
+}
+
+function bindAudioBalanceTest() {
+  const slider = document.getElementById("audio-balance-slider");
+  const start = document.getElementById("audio-balance-sweep");
+  const stop = document.getElementById("audio-balance-stop");
+  if (!slider || !start || !stop || slider.dataset.bound === "true") return;
+  slider.dataset.bound = "true";
+  updateAudioBalanceVisual(slider.value);
+  slider.addEventListener("input", () => updateAudioBalanceVisual(slider.value));
+  slider.addEventListener("pointerdown", () => { audioBalancePointerActive = true; });
+  slider.addEventListener("pointerup", () => {
+    if (!audioBalancePointerActive || slider.disabled) return;
+    audioBalancePointerActive = false;
+    const now = performance.now();
+    if (now - audioBalanceLastPingAt < 220) return;
+    audioBalanceLastPingAt = now;
+    void playAudioBalancePing(slider.value).then(() => {
+      const status = document.getElementById("audio-balance-status");
+      if (status) status.textContent = "Ping manual · " + audioBalancePositionLabel(slider.value) + ".";
+    }).catch((error) => {
+      const status = document.getElementById("audio-balance-status");
+      if (status) status.textContent = "Não foi possível reproduzir o ping: " + String(error);
+    });
+  });
+  slider.addEventListener("pointercancel", () => { audioBalancePointerActive = false; });
+  slider.addEventListener("change", () => {
+    if (audioBalancePointerActive || performance.now() - audioBalanceLastPingAt < 220 || slider.disabled) return;
+    audioBalanceLastPingAt = performance.now();
+    void playAudioBalancePing(slider.value).then(() => {
+      const status = document.getElementById("audio-balance-status");
+      if (status) status.textContent = "Ping manual · " + audioBalancePositionLabel(slider.value) + ".";
+    }).catch((error) => {
+      const status = document.getElementById("audio-balance-status");
+      if (status) status.textContent = "Não foi possível reproduzir o ping: " + String(error);
+    });
+  });
+  start.addEventListener("click", () => { void startAudioBalanceSweep(); });
+  stop.addEventListener("click", () => stopAudioBalanceSweep("Varredura interrompida pelo usuário."));
+}
+
 async function loadAudioInventory() {
   const summary = document.getElementById("audio-inventory-summary");
   const list = document.getElementById("audio-inventory-list");
   const refresh = document.getElementById("audio-inventory-refresh");
   if (!summary || !list || !refresh) return;
+  bindAudioBalanceTest();
   if (refresh.dataset.bound !== "true") {
     refresh.addEventListener("click", () => { void loadAudioInventory(); });
     refresh.dataset.bound = "true";
