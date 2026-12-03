@@ -4013,14 +4013,22 @@ mod windows {
                 "ProductName",
                 at,
             );
-            let edition = observed("Professional".to_string(), "Windows Registry", "EditionID", at);
+            let edition = observed(
+                "Professional".to_string(),
+                "Windows Registry",
+                "EditionID",
+                at,
+            );
             let build = observed(19045u32, "Windows Registry", "CurrentBuildNumber", at);
 
             let normalized = normalize_windows_product_name(raw, &edition, &build, at);
 
             assert_eq!(normalized.value.as_deref(), Some("Windows 10 Pro"));
             assert_eq!(
-                normalized.source.as_ref().map(|source| source.provider.as_str()),
+                normalized
+                    .source
+                    .as_ref()
+                    .map(|source| source.provider.as_str()),
                 Some("Windows Registry")
             );
         }
