@@ -53,6 +53,8 @@ let gpuTestSessionSnapshot = null;
 let gpuTestSamples = [];
 let gpuInventorySnapshot = null;
 let displayInventorySnapshot = null;
+let audioInventorySnapshot = null;
+let audioEnhancementsSnapshot = null;
 let deadPixelSession = null;
 let capabilityInventoryCache = null;
 let capabilityInventoryRequest = null;
@@ -62,6 +64,7 @@ function diagnosticActivityTarget(reason) {
   if (reason.startsWith("inventory:cpu")) return document.querySelector("#cpu-test-panel .cpu-inventory-panel");
   if (reason.startsWith("inventory:gpu")) return document.querySelector("#gpu-test-panel .cpu-inventory-panel");
   if (reason.startsWith("inventory:display")) return document.querySelector("#display-test-panel .display-inventory-panel");
+  if (reason.startsWith("inventory:audio")) return document.querySelector("#audio-test-panel .audio-inventory-panel");
   if (reason.startsWith("inventory:memory")) return document.getElementById("memory-inventory-panel");
   if (reason.startsWith("inventory:storage")) return null;
   if (reason.startsWith("starting:cpu") || reason.startsWith("session:cpu")) return document.querySelector("#cpu-test-panel .cpu-test-chart-panel");
@@ -317,6 +320,14 @@ const Qboa = {
     return invoke("get_technical_inventory_display_snapshot");
   },
 
+  async getTechnicalInventoryAudioSnapshot() {
+    return invoke("get_technical_inventory_audio_snapshot");
+  },
+
+  async getTechnicalInventoryAudioEnhancementsSnapshot() {
+    return invoke("get_technical_inventory_audio_enhancements_snapshot");
+  },
+
   async startGpuTest(profile) {
     return invoke("start_gpu_test", { profile });
   },
@@ -493,6 +504,7 @@ function renderCards() {
     const tests = [
       { id: "armazenamento", name: "Armazenamento", desc: "Espaço livre e informações disponíveis sobre os volumes." },
       { id: "monitores", name: "Monitores", desc: "Identifica as telas conectadas, mostra modo, driver e perfil de cor e oferece a massagem de pixels presos." },
+      { id: "audio", name: "Áudio", desc: "Inventaria entradas e saídas, drivers e aprimoramentos APO associados a cada endpoint." },
       { id: "teste_memoria", name: "Memória RAM", desc: "Inventaria os módulos e a frequência reportada, mostra as limitações de leitura de timings e executa o teste de integridade com perfil selecionável." },
       { id: "placa_de_video", name: "GPU", desc: "Teste de estabilidade com compute shader Direct3D 11, validação dos resultados e monitoramento térmico." },
       { id: "processador", name: "Processador", desc: "Teste de carga por 5, 15 ou 30 minutos, com gráfico de temperatura, utilização e frequência." },
@@ -3504,6 +3516,203 @@ async function loadDisplayInventory() {
   }
 }
 
+
+function audioObservedValue(field, fallback = "Não informado") {
+  if (field === null || field === undefined) return fallback;
+  let value = field;
+  if (typeof value === "object" && Object.prototype.hasOwnProperty.call(value, "value")) value = value.value;
+  if (value && typeof value === "object" && Object.prototype.hasOwnProperty.call(value, "value")) value = value.value;
+  if (value === null || value === undefined || value === "") return fallback;
+  if (typeof value === "boolean") return value ? "Sim" : "Não";
+  return String(value);
+}
+
+function audioEndpointId(field) {
+  if (!field || typeof field !== "object") return "";
+  let value = field.value;
+  if (value && typeof value === "object" && Object.prototype.hasOwnProperty.call(value, "value")) value = value.value;
+  return typeof value === "string" ? value : "";
+}
+
+function audioStateLabel(state) {
+  return ({
+    active: "Ativo",
+    not_present: "Não presente",
+    disabled: "Desativado",
+    unplugged: "Desconectado",
+    unavailable: "Indisponível",
+    unknown: "Desconhecido"
+  })[String(state || "").toLowerCase()] || (state ? String(state) : "Não informado");
+}
+
+function renderAudioInventory(peripheralsSnapshot, enhancementsSnapshot) {
+  const summary = document.getElementById("audio-inventory-summary");
+  const list = document.getElementById("audio-inventory-list");
+  const note = document.getElementById("audio-inventory-note");
+  const peripheralCategory = peripheralsSnapshot?.audio_peripherals;
+  const enhancementCategory = enhancementsSnapshot?.audio_enhancements;
+  const devices = Array.isArray(peripheralCategory?.data?.audio_devices) ? peripheralCategory.data.audio_devices : [];
+  const enhancementEndpoints = Array.isArray(enhancementCategory?.data?.endpoints) ? enhancementCategory.data.endpoints : [];
+  const enhancementsById = new Map(enhancementEndpoints.map((endpoint) => [audioEndpointId(endpoint.device_id), endpoint]).filter(([id]) => id));
+  list.replaceChildren();
+
+  if (!devices.length) {
+    const empty = document.createElement("div");
+    empty.className = "audio-inventory-empty";
+    empty.textContent = peripheralCategory?.state === "error"
+      ? "A coleta dos dispositivos de áudio falhou. Atualize para tentar novamente."
+      : "Nenhum endpoint de áudio foi identificado nesta sessão.";
+    list.appendChild(empty);
+    summary.textContent = peripheralCategory?.state === "error" ? "Coleta indisponível" : "Nenhum endpoint identificado";
+    note.textContent = peripheralCategory?.issues?.map((issue) => issue.message).filter(Boolean).join(" ") || "";
+    return;
+  }
+
+  const outputs = devices.filter((device) => audioObservedValue(device.device_role, "").toLowerCase() === "output");
+  const inputs = devices.filter((device) => audioObservedValue(device.device_role, "").toLowerCase() === "input");
+  const activeCount = devices.filter((device) => audioObservedValue(device.state, "").toLowerCase() === "active").length;
+  const defaultCount = devices.filter((device) => audioObservedValue(device.is_default, "") === "Sim").length;
+  summary.textContent = devices.length + " endpoints · " + activeCount + " ativos · " + outputs.length + " saídas · " + inputs.length + " entradas";
+  note.textContent = "Leitura somente de consulta. APO associado indica configuração declarada pelo driver, não confirma que o efeito esteja processando o áudio neste instante.";
+
+  const groups = [
+    { title: "Saídas", items: outputs },
+    { title: "Entradas", items: inputs },
+    { title: "Outros endpoints", items: devices.filter((device) => !["input", "output"].includes(audioObservedValue(device.device_role, "").toLowerCase())) }
+  ];
+  groups.filter((group) => group.items.length).forEach((group) => {
+    const section = document.createElement("section");
+    section.className = "audio-device-group";
+    const heading = document.createElement("h3");
+    heading.textContent = group.title + " · " + group.items.length;
+    section.appendChild(heading);
+
+    group.items.forEach((device) => {
+      const endpointId = audioEndpointId(device.device_id);
+      const enhancement = enhancementsById.get(endpointId);
+      const article = document.createElement("article");
+      article.className = "audio-device-card";
+      const header = document.createElement("header");
+      const title = document.createElement("h4");
+      title.textContent = audioObservedValue(device.name, "Dispositivo de áudio");
+      const badges = document.createElement("div");
+      badges.className = "audio-device-badges";
+      const state = document.createElement("span");
+      const stateValue = audioObservedValue(device.state, "").toLowerCase();
+      state.className = "audio-state-badge" + (stateValue === "active" ? " active" : "");
+      state.textContent = audioStateLabel(stateValue);
+      badges.appendChild(state);
+      if (audioObservedValue(device.is_default, "") === "Sim") {
+        const defaultBadge = document.createElement("span");
+        defaultBadge.className = "audio-default-badge";
+        defaultBadge.textContent = "Padrão";
+        badges.appendChild(defaultBadge);
+      }
+      header.append(title, badges);
+
+      const metrics = document.createElement("div");
+      metrics.className = "audio-device-metrics";
+      [
+        ["Fabricante", device.manufacturer],
+        ["Função", device.device_role],
+        ["Versão do driver", device.driver_version]
+      ].forEach(([label, field]) => {
+        const metric = document.createElement("div");
+        metric.className = "audio-device-metric";
+        const caption = document.createElement("span");
+        caption.textContent = label;
+        const value = document.createElement("strong");
+        value.textContent = label === "Função"
+          ? ({ input: "Entrada", output: "Saída", controller: "Controlador" }[audioObservedValue(field, "").toLowerCase()] || audioObservedValue(field))
+          : audioObservedValue(field);
+        metric.append(caption, value);
+        metrics.appendChild(metric);
+      });
+
+      const effects = Array.isArray(enhancement?.effects) ? enhancement.effects : [];
+      const effectsSection = document.createElement("section");
+      effectsSection.className = "audio-effects-section";
+      const effectsHeading = document.createElement("h5");
+      effectsHeading.textContent = "Aprimoramentos APO · " + effects.length;
+      effectsSection.appendChild(effectsHeading);
+      if (effects.length) {
+        const effectList = document.createElement("ul");
+        effectList.className = "audio-effects-list";
+        effects.forEach((effect) => {
+          const item = document.createElement("li");
+          const effectName = document.createElement("strong");
+          effectName.textContent = audioObservedValue(effect.name, effect.clsid);
+          const effectMeta = document.createElement("small");
+          const category = ({ stream: "Stream (SFX)", mode: "Mode (MFX)", endpoint: "Endpoint (EFX)", pre_mix: "Pré-mixagem", post_mix: "Pós-mixagem" })[effect.category] || effect.category;
+          effectMeta.textContent = category + " · " + effect.clsid;
+          item.append(effectName, effectMeta);
+          effectList.appendChild(item);
+        });
+        effectsSection.appendChild(effectList);
+      } else {
+        const noEffects = document.createElement("p");
+        noEffects.className = "audio-effects-empty";
+        noEffects.textContent = enhancement
+          ? "Nenhum APO foi declarado nas propriedades consultadas deste endpoint."
+          : "Dados de aprimoramentos indisponíveis para este endpoint.";
+        effectsSection.appendChild(noEffects);
+      }
+
+      const details = document.createElement("details");
+      details.className = "audio-technical-details";
+      const detailsSummary = document.createElement("summary");
+      detailsSummary.textContent = "Identificadores e estado dos efeitos";
+      const detailBody = document.createElement("div");
+      detailBody.className = "audio-technical-detail-body";
+      [
+        ["Endpoint ID", endpointId || "Não informado"],
+        ["PnP Instance ID", audioObservedValue(device.pnp_device_id)],
+        ["Efeitos globais desativados", enhancement ? audioObservedValue(enhancement.system_effects_disabled) : "Não consultado"]
+      ].forEach(([label, value]) => {
+        const line = document.createElement("p");
+        line.textContent = label + ": " + value;
+        detailBody.appendChild(line);
+      });
+      details.append(detailsSummary, detailBody);
+      article.append(header, metrics, effectsSection, details);
+      section.appendChild(article);
+    });
+    list.appendChild(section);
+  });
+
+  if (defaultCount === 0) note.textContent += " O Windows não informou um endpoint padrão nesta coleta.";
+}
+
+async function loadAudioInventory() {
+  const summary = document.getElementById("audio-inventory-summary");
+  const list = document.getElementById("audio-inventory-list");
+  const refresh = document.getElementById("audio-inventory-refresh");
+  if (!summary || !list || !refresh) return;
+  refresh.disabled = true;
+  summary.textContent = "Consultando endpoints, drivers e aprimoramentos…";
+  list.replaceChildren();
+  setDiagnosticActivity("inventory:audio", true);
+  try {
+    const [peripherals, enhancements] = await Promise.all([
+      Qboa.getTechnicalInventoryAudioSnapshot(),
+      Qboa.getTechnicalInventoryAudioEnhancementsSnapshot()
+    ]);
+    audioInventorySnapshot = peripherals;
+    audioEnhancementsSnapshot = enhancements;
+    renderAudioInventory(peripherals, enhancements);
+  } catch (error) {
+    summary.textContent = "Não foi possível consultar o áudio";
+    list.replaceChildren();
+    const failure = document.createElement("div");
+    failure.className = "audio-inventory-empty";
+    failure.textContent = String(error);
+    list.appendChild(failure);
+  } finally {
+    refresh.disabled = false;
+    setDiagnosticActivity("inventory:audio", false);
+  }
+}
+
 const DEAD_PIXEL_COLORS = ["#ff0000", "#00ff00", "#0000ff", "#ffffff", "#000000", "#ffff00", "#00ffff", "#ff00ff"];
 
 function deadPixelCanvasSize() {
@@ -3938,18 +4147,21 @@ function openDiagnosticModal(target = null, mode = "quick") {
   const cpuPanel = document.getElementById("cpu-test-panel");
   const gpuPanel = document.getElementById("gpu-test-panel");
   const displayPanel = document.getElementById("display-test-panel");
+  const audioPanel = document.getElementById("audio-test-panel");
   const isMemoryTest = target === "teste_memoria";
   const isCpuTest = target === "processador";
   const isGpuTest = target === "placa_de_video";
   const isDisplayTest = target === "monitores";
+  const isAudioTest = target === "audio";
   memoryPanel.hidden = !isMemoryTest;
   cpuPanel.hidden = !isCpuTest;
   gpuPanel.hidden = !isGpuTest;
   displayPanel.hidden = !isDisplayTest;
-  modal.querySelector(".diagnostic-modal-actions").hidden = isMemoryTest || isCpuTest || isGpuTest || isDisplayTest;
-  document.getElementById("diagnostic-results").hidden = isMemoryTest || isCpuTest || isGpuTest || isDisplayTest;
+  audioPanel.hidden = !isAudioTest;
+  modal.querySelector(".diagnostic-modal-actions").hidden = isMemoryTest || isCpuTest || isGpuTest || isDisplayTest || isAudioTest;
+  document.getElementById("diagnostic-results").hidden = isMemoryTest || isCpuTest || isGpuTest || isDisplayTest || isAudioTest;
   const generalSavedReports = modal.querySelector(".diagnostic-saved-reports:not(#gpu-saved-reports)");
-  if (generalSavedReports) generalSavedReports.hidden = isMemoryTest || isGpuTest || isDisplayTest;
+  if (generalSavedReports) generalSavedReports.hidden = isMemoryTest || isGpuTest || isDisplayTest || isAudioTest;
   const gpuSavedReports = document.getElementById("gpu-saved-reports");
   if (gpuSavedReports) gpuSavedReports.hidden = !isGpuTest;
 
@@ -4013,6 +4225,7 @@ function openDiagnosticModal(target = null, mode = "quick") {
     placa_de_video: ["Teste de estabilidade da GPU", "Executa carga sintética em compute shader Direct3D 11 no adaptador de hardware selecionado pelo Windows, valida os resultados e acompanha temperatura. Exige sensor térmico compatível; não testa toda a VRAM nem todos os recursos gráficos."],
     processador: ["Teste de processador", "Executa uma carga computacional controlada por 5, 15 ou 30 minutos, acompanhada de temperatura, utilização, frequência e verificações aritméticas. O resultado é salvo em um laudo local."],
     monitores: ["Monitores", "Identifica os monitores conectados e apresenta resolução, frequência, driver e perfis de cor. A massagem alterna cores rapidamente nas regiões escolhidas; pode ajudar com pixels presos, mas não recupera pixels fisicamente mortos."],
+    audio: ["Áudio", "Consulta endpoints de entrada e saída, identifica dispositivos padrão e drivers e apresenta os APOs declarados pelo Windows. A coleta é somente de leitura; associação de APO não comprova processamento ativo no fluxo."],
     temperatura: ["Teste de temperaturas", "Consulta leituras de sensores compatíveis quando o Windows ou os provedores disponíveis as expõem. Sensor indisponível não significa temperatura normal."]
   };
   if (target && labels[target]) {
@@ -4048,6 +4261,10 @@ function openDiagnosticModal(target = null, mode = "quick") {
   }
   if (isDisplayTest) {
     void loadDisplayInventory();
+    return;
+  }
+  if (isAudioTest) {
+    void loadAudioInventory();
     return;
   }
   void loadDiagnosticHistory(true);
