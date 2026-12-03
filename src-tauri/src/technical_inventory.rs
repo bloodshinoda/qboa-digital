@@ -1201,6 +1201,20 @@ pub struct AudioPeripheralCategory {
     pub audio_devices: Vec<AudioDeviceInfo>,
     pub peripherals: Vec<PeripheralInfo>,
 }
+/// Estado global de efeitos de sistema exposto pelo endpoint MMDevice.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct AudioEnhancementsCategory {
+    pub endpoints: Vec<AudioEnhancementEndpointInfo>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct AudioEnhancementEndpointInfo {
+    pub name: Observed<String>,
+    pub device_id: Observed<Sensitive<String>>,
+    pub device_role: Observed<AudioDeviceRole>,
+    pub state: Observed<String>,
+    /// true quando PKEY_AudioEndpoint_Disable_SysFx desabilita os efeitos de sistema.
+    pub system_effects_disabled: Observed<bool>,
+}
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct AudioDeviceInfo {
     pub name: Observed<String>,
