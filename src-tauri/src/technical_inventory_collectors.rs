@@ -630,9 +630,7 @@ mod windows {
         read_registry_dword(&path, "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5")
     }
 
-    fn audio_apo_property_key(
-        pid: u32,
-    ) -> ::windows::Win32::Foundation::PROPERTYKEY {
+    fn audio_apo_property_key(pid: u32) -> ::windows::Win32::Foundation::PROPERTYKEY {
         use ::windows::core::GUID;
         use ::windows::Win32::Foundation::PROPERTYKEY;
 
