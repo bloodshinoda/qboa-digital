@@ -632,9 +632,9 @@ mod windows {
 
     fn audio_apo_property_key(
         pid: u32,
-    ) -> ::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY {
+    ) -> ::windows::Win32::Foundation::PROPERTYKEY {
         use ::windows::core::GUID;
-        use ::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
+        use ::windows::Win32::Foundation::PROPERTYKEY;
 
         PROPERTYKEY {
             fmtid: GUID::from_u128(0xd04e05a6_594b_4fb6_a80d_01af5eed7d1d),
