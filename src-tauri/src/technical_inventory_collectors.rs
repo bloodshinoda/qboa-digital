@@ -202,7 +202,9 @@ mod windows {
         let value_name = wide("{b3f8fa53-0004-438e-9003-51a46e139bfc},2");
         // Render e Capture possuem árvores de registro separadas.
         for flow in ["Render", "Capture"] {
-            let sub_key = wide(&format!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\{flow}\\{{{guid}}}"));
+            let sub_key = wide(&format!(
+                "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\{flow}\\{{{guid}}}\\Properties"
+            ));
             let mut buffer = [0u16; 2048];
             let mut size = (buffer.len() * 2) as u32;
             let mut value_type = 0u32;
