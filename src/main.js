@@ -913,8 +913,13 @@ async function loadCapabilityInventory(forceRefresh = false) {
 
   button.disabled = true;
   const system = document.getElementById("capability-system");
-  system.classList.add("qboa-activity-target");
+  system.replaceChildren();
+  system.classList.add("qboa-activity-target", "is-loading");
   system.dataset.activity = "working";
+  const loadingMessage = document.createElement("p");
+  loadingMessage.className = "capability-loading";
+  loadingMessage.textContent = "Coletando evidências do Windows…";
+  system.appendChild(loadingMessage);
   status.textContent = "Coletando evidências do Windows…";
   capabilityInventoryRequest = (async () => {
     try {
@@ -924,7 +929,12 @@ async function loadCapabilityInventory(forceRefresh = false) {
       status.textContent = `Inventário concluído: ${report.capabilities.length} capacidades avaliadas. A coleta não altera configurações.`;
     } catch (error) {
       status.textContent = `Não foi possível coletar o inventário: ${String(error)}`;
-      document.getElementById("capability-system").replaceChildren();
+      system.replaceChildren();
+      system.classList.remove("is-loading");
+      const summaryError = document.createElement("p");
+      summaryError.className = "capability-loading";
+      summaryError.textContent = "Não foi possível obter o resumo do sistema.";
+      system.appendChild(summaryError);
       document.getElementById("capability-list").replaceChildren();
       document.getElementById("capability-warnings").replaceChildren();
     } finally {
@@ -958,6 +968,7 @@ function renderCapabilityInventory(report) {
   const list = document.getElementById("capability-list");
   const warnings = document.getElementById("capability-warnings");
   system.replaceChildren();
+  system.classList.remove("is-loading");
   list.replaceChildren();
   warnings.replaceChildren();
   const summary = report.system || {};
