@@ -199,7 +199,7 @@ mod windows {
 
     fn audio_property_string(
         store: &::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore,
-        key: &::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY,
+        key: &::windows::Win32::Foundation::PROPERTYKEY,
     ) -> Option<String> {
         use ::windows::Win32::System::Com::CoTaskMemFree;
         use ::windows::Win32::System::Com::StructuredStorage::{
@@ -224,7 +224,7 @@ mod windows {
 
     fn audio_property_observed(
         store: Option<&::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore>,
-        key: &::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY,
+        key: &::windows::Win32::Foundation::PROPERTYKEY,
         member: &str,
         at: &str,
     ) -> Observed<String> {
@@ -272,7 +272,7 @@ mod windows {
         use ::windows::Win32::Media::Audio::{IMMDevice, DEVICE_STATEMASK_ALL};
         use ::windows::Win32::System::Com::STGM_READ;
 
-        let collection = unsafe { enumerator.EnumAudioEndpoints(flow, DEVICE_STATEMASK_ALL) }
+        let collection = unsafe { enumerator.EnumAudioEndpoints(flow, ::windows::Win32::Media::Audio::DEVICE_STATE(DEVICE_STATEMASK_ALL)) }
             .map_err(|error| format!("EnumAudioEndpoints({role_name}) falhou: {error}"))?;
         let count = unsafe { collection.GetCount() }
             .map_err(|error| format!("GetCount({role_name}) falhou: {error}"))?;
@@ -520,7 +520,7 @@ mod windows {
             .spawn(collect_audio_category_on_com_thread)
             .map_err(|error| format!("Não foi possível iniciar a coleta de áudio: {error}"))?
             .join()
-            .map_err(|_| "A thread de coleta de áudio foi encerrada inesperadamente.".into())?
+            .map_err(|_| String::from("A thread de coleta de áudio foi encerrada inesperadamente."))?
     }
 
     fn now_utc() -> Option<String> {
