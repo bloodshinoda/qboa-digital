@@ -206,13 +206,26 @@ mod windows {
             let mut buffer = [0u16; 2048];
             let mut size = (buffer.len() * 2) as u32;
             let mut value_type = 0u32;
-            let status = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, sub_key.as_ptr(), value_name.as_ptr(),
-                RRF_RT_REG_SZ, &mut value_type, buffer.as_mut_ptr() as *mut c_void, &mut size) };
-            if status != 0 || value_type != 1 { continue; }
+            let status = unsafe {
+                RegGetValueW(
+                    HKEY_LOCAL_MACHINE,
+                    sub_key.as_ptr(),
+                    value_name.as_ptr(),
+                    RRF_RT_REG_SZ,
+                    &mut value_type,
+                    buffer.as_mut_ptr() as *mut c_void,
+                    &mut size,
+                )
+            };
+            if status != 0 || value_type != 1 {
+                continue;
+            }
             let raw = String::from_utf16_lossy(&buffer[..(size as usize / 2).min(buffer.len())]);
             let value = raw.trim_matches(char::from(0)).trim();
             let value = value.strip_prefix("{1}.").unwrap_or(value);
-            if !value.is_empty() { return Some(value.to_string()); }
+            if !value.is_empty() {
+                return Some(value.to_string());
+            }
         }
         None
     }
