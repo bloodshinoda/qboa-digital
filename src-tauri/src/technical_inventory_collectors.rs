@@ -516,7 +516,7 @@ mod windows {
         })
     }
 
-    fn collect_audio_category() -> Result<CategoryCollection<AudioPeripheralCategory>, String> {
+    pub(super) fn collect_audio_category() -> Result<CategoryCollection<AudioPeripheralCategory>, String> {
         std::thread::Builder::new()
             .name("qboa-audio-inventory".into())
             .spawn(collect_audio_category_on_com_thread)
