@@ -518,13 +518,16 @@ mod windows {
         })
     }
 
-    pub(super) fn collect_audio_category() -> Result<CategoryCollection<AudioPeripheralCategory>, String> {
+    pub(super) fn collect_audio_category(
+    ) -> Result<CategoryCollection<AudioPeripheralCategory>, String> {
         std::thread::Builder::new()
             .name("qboa-audio-inventory".into())
             .spawn(collect_audio_category_on_com_thread)
             .map_err(|error| format!("Não foi possível iniciar a coleta de áudio: {error}"))?
             .join()
-            .map_err(|_| String::from("A thread de coleta de áudio foi encerrada inesperadamente."))?
+            .map_err(|_| {
+                String::from("A thread de coleta de áudio foi encerrada inesperadamente.")
+            })?
     }
 
     fn now_utc() -> Option<String> {
