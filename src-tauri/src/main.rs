@@ -3178,6 +3178,17 @@ fn get_technical_inventory_audio_snapshot() -> Result<TechnicalInventoryAudioSna
 }
 
 #[derive(Clone, Serialize)]
+struct TechnicalInventoryAudioEnhancementsSnapshot {
+    audio_enhancements: technical_inventory::CategoryCollection<technical_inventory::AudioEnhancementsCategory>,
+}
+
+#[tauri::command]
+fn get_technical_inventory_audio_enhancements_snapshot() -> Result<TechnicalInventoryAudioEnhancementsSnapshot, String> {
+    let audio_enhancements = technical_inventory_collectors::collect_audio_enhancements_category()?;
+    Ok(TechnicalInventoryAudioEnhancementsSnapshot { audio_enhancements })
+}
+
+#[derive(Clone, Serialize)]
 struct TechnicalInventoryStorageSnapshot {
     storage: technical_inventory::CategoryCollection<technical_inventory::StorageCategory>,
 }
@@ -3705,6 +3716,7 @@ fn main() {
             get_technical_inventory_gpu_snapshot,
             get_technical_inventory_display_snapshot,
             get_technical_inventory_audio_snapshot,
+            get_technical_inventory_audio_enhancements_snapshot,
             get_technical_inventory_storage_snapshot,
             get_storage_integrity_candidates,
             run_storage_integrity_check,
