@@ -388,7 +388,7 @@ mod windows {
                     observed(
                         Sensitive {
                             value: id.clone(),
-                            classification: SensitiveDataKind::PnpInstanceId,
+                            classification: SensitiveDataKind::AudioEndpointId,
                         },
                         "MMDevice API",
                         "IMMDevice::GetId",
