@@ -4,7 +4,8 @@
 //! Não executa PowerShell, não altera o sistema e não depende de Capacidades.
 
 use crate::technical_inventory::{
-    BiosInfo, CategoryCollection, CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind,
+    AudioDeviceInfo, AudioDeviceRole, AudioPeripheralCategory, BiosInfo, CategoryCollection,
+    CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind,
     DisplayCategory, DisplayColorProfile, DisplayColorProfileFormat, DisplayColorProfileScope,
     DisplayColorProfiles, DisplayConnectionState, DisplayInfo, DisplayMode, FirmwareCategory,
     FirmwareMode, GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo,
@@ -169,6 +170,359 @@ mod windows {
             .encode_wide()
             .chain(std::iter::once(0))
             .collect()
+    }
+
+
+
+    // Categoria 9 — endpoints de áudio (Core Audio / MMDevice).
+    //
+    // O trabalho COM roda em uma thread própria para não depender do modelo de
+    // apartment usado pelo runtime do Tauri. A coleta é somente leitura.
+    fn audio_endpoint_state_label(state: u32) -> String {
+        match state {
+            0x1 => "active".into(),
+            0x2 => "disabled".into(),
+            0x4 => "not_present".into(),
+            0x8 => "unplugged".into(),
+            value => format!("unknown (0x{value:08X})"),
+        }
+    }
+
+    fn audio_endpoint_id(device: &::windows::Win32::Media::Audio::IMMDevice) -> Option<String> {
+        use ::windows::Win32::System::Com::CoTaskMemFree;
+
+        let id = unsafe { device.GetId().ok()? };
+        let value = unsafe { id.to_string().ok() };
+        unsafe {
+            CoTaskMemFree(Some(id.0 as *const c_void));
+        }
+        value.filter(|value| !value.trim().is_empty())
+    }
+
+    fn audio_property_string(
+        store: &::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore,
+        key: &::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY,
+    ) -> Option<String> {
+        use ::windows::Win32::System::Com::CoTaskMemFree;
+        use ::windows::Win32::System::Com::StructuredStorage::{
+            PropVariantClear, PropVariantToStringAlloc,
+        };
+
+        let mut value = unsafe { store.GetValue(key).ok()? };
+        let allocated = unsafe { PropVariantToStringAlloc(&value) };
+        unsafe {
+            let _ = PropVariantClear(&mut value);
+        }
+        let pointer = allocated.ok()?;
+        if pointer.is_null() {
+            return None;
+        }
+        let result = unsafe { pointer.to_string().ok() };
+        unsafe {
+            CoTaskMemFree(Some(pointer.0 as *const c_void));
+        }
+        result.filter(|value| !value.trim().is_empty())
+    }
+
+    fn audio_property_observed(
+        store: Option<&::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore>,
+        key: &::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY,
+        member: &str,
+        at: &str,
+    ) -> Observed<String> {
+        store
+            .and_then(|store| audio_property_string(store, key))
+            .map(|value| observed(value, "MMDevice API / IPropertyStore", member, at))
+            .unwrap_or_else(|| {
+                unavailable(
+                    at,
+                    &format!("A propriedade {member} não foi exposta pelo endpoint de áudio."),
+                )
+            })
+    }
+
+    fn default_audio_endpoint_ids(
+        enumerator: &::windows::Win32::Media::Audio::IMMDeviceEnumerator,
+        flow: ::windows::Win32::Media::Audio::EDataFlow,
+    ) -> std::collections::HashSet<String> {
+        use ::windows::Win32::Media::Audio::{
+            eCommunications, eConsole, eMultimedia,
+        };
+
+        let mut ids = std::collections::HashSet::new();
+        for role in [eConsole, eMultimedia, eCommunications] {
+            let Ok(device) = (unsafe { enumerator.GetDefaultAudioEndpoint(flow, role) }) else {
+                continue;
+            };
+            if let Some(id) = audio_endpoint_id(&device) {
+                ids.insert(id);
+            }
+        }
+        ids
+    }
+
+    fn collect_audio_endpoints_for_flow(
+        enumerator: &::windows::Win32::Media::Audio::IMMDeviceEnumerator,
+        flow: ::windows::Win32::Media::Audio::EDataFlow,
+        role: AudioDeviceRole,
+        role_name: &str,
+        default_ids: &std::collections::HashSet<String>,
+        at: &str,
+    ) -> Result<(Vec<AudioDeviceInfo>, Vec<InventoryIssue>), String> {
+        use ::windows::Win32::Devices::FunctionDiscovery::{
+            PKEY_Device_DeviceDesc, PKEY_Device_DriverVersion, PKEY_Device_FriendlyName,
+            PKEY_Device_Manufacturer,
+        };
+        use ::windows::Win32::Media::Audio::{DEVICE_STATEMASK_ALL, IMMDevice};
+        use ::windows::Win32::System::Com::STGM_READ;
+
+        let collection = unsafe { enumerator.EnumAudioEndpoints(flow, DEVICE_STATEMASK_ALL) }
+            .map_err(|error| format!("EnumAudioEndpoints({role_name}) falhou: {error}"))?;
+        let count = unsafe { collection.GetCount() }
+            .map_err(|error| format!("GetCount({role_name}) falhou: {error}"))?;
+        let mut devices = Vec::with_capacity(count as usize);
+        let mut issues = Vec::new();
+
+        for index in 0..count {
+            let device: IMMDevice = match unsafe { collection.Item(index) } {
+                Ok(device) => device,
+                Err(error) => {
+                    issues.push(InventoryIssue {
+                        code: "audio_endpoint_item_failed".into(),
+                        message: format!(
+                            "Não foi possível abrir o endpoint {index} da lista {role_name}: {error}"
+                        ),
+                        source: Some(InventorySource {
+                            provider: "MMDevice API".into(),
+                            member: Some("IMMDeviceCollection::Item".into()),
+                            native_code: None,
+                        }),
+                        native_code: None,
+                    });
+                    continue;
+                }
+            };
+
+            let endpoint_id = audio_endpoint_id(&device);
+            let property_store = unsafe { device.OpenPropertyStore(STGM_READ) }.ok();
+            let name = audio_property_observed(
+                property_store.as_ref(),
+                &PKEY_Device_FriendlyName,
+                "PKEY_Device_FriendlyName",
+                at,
+            );
+            let name = if name.value.is_some() {
+                name
+            } else {
+                audio_property_observed(
+                    property_store.as_ref(),
+                    &PKEY_Device_DeviceDesc,
+                    "PKEY_Device_DeviceDesc",
+                    at,
+                )
+            };
+            let manufacturer = audio_property_observed(
+                property_store.as_ref(),
+                &PKEY_Device_Manufacturer,
+                "PKEY_Device_Manufacturer",
+                at,
+            );
+            let driver_version = audio_property_observed(
+                property_store.as_ref(),
+                &PKEY_Device_DriverVersion,
+                "PKEY_Device_DriverVersion",
+                at,
+            );
+
+            let device_id = endpoint_id
+                .as_ref()
+                .map(|id| {
+                    observed(
+                        Sensitive {
+                            value: id.clone(),
+                            classification: SensitiveDataKind::PnpInstanceId,
+                        },
+                        "MMDevice API",
+                        "IMMDevice::GetId",
+                        at,
+                    )
+                })
+                .unwrap_or_else(|| unavailable(at, "IMMDevice::GetId não retornou o ID do endpoint."));
+
+            let is_default = endpoint_id
+                .as_ref()
+                .map(|id| {
+                    let mut value = observed(
+                        default_ids.contains(id),
+                        "MMDevice API",
+                        "IMMDeviceEnumerator::GetDefaultAudioEndpoint",
+                        at,
+                    );
+                    value.note = Some(
+                        "true quando este endpoint é padrão para Console, Multimídia ou Comunicações."
+                            .into(),
+                    );
+                    value
+                })
+                .unwrap_or_else(|| {
+                    unavailable(
+                        at,
+                        "Não foi possível comparar o ID do endpoint com os dispositivos padrão.",
+                    )
+                });
+
+            let state = unsafe { device.GetState() }
+                .map(|state| {
+                    observed(
+                        audio_endpoint_state_label(state.0),
+                        "MMDevice API",
+                        "IMMDevice::GetState",
+                        at,
+                    )
+                })
+                .unwrap_or_else(|_| {
+                    unavailable(at, "IMMDevice::GetState não retornou o estado do endpoint.")
+                });
+
+            devices.push(AudioDeviceInfo {
+                name,
+                manufacturer,
+                device_id,
+                device_role: identified(
+                    role.clone(),
+                    "MMDevice API",
+                    &format!("IMMDeviceEnumerator::EnumAudioEndpoints/{role_name}"),
+                    at,
+                ),
+                is_default,
+                state,
+                driver_version,
+            });
+        }
+
+        Ok((devices, issues))
+    }
+
+    fn collect_audio_category_on_com_thread(
+    ) -> Result<CategoryCollection<AudioPeripheralCategory>, String> {
+        use ::windows::Win32::Media::Audio::{
+            eCapture, eRender, MMDeviceEnumerator,
+        };
+        use ::windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+        };
+
+        struct ComApartment;
+        impl Drop for ComApartment {
+            fn drop(&mut self) {
+                unsafe { CoUninitialize() };
+            }
+        }
+
+        let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        if initialized.0 < 0 {
+            return Err(format!(
+                "Não foi possível inicializar COM para consultar o áudio (HRESULT 0x{:08X}).",
+                initialized.0 as u32
+            ));
+        }
+        let _apartment = ComApartment;
+
+        let started = Instant::now();
+        let at = now_utc()
+            .ok_or_else(|| "Não foi possível obter horário UTC para coletar áudio.".to_string())?;
+        let enumerator: ::windows::Win32::Media::Audio::IMMDeviceEnumerator =
+            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+                .map_err(|error| format!("Não foi possível criar o enumerador MMDevice: {error}"))?;
+
+        let render_defaults = default_audio_endpoint_ids(&enumerator, eRender);
+        let capture_defaults = default_audio_endpoint_ids(&enumerator, eCapture);
+
+        let mut audio_devices = Vec::new();
+        let mut issues = Vec::new();
+        let render = collect_audio_endpoints_for_flow(
+            &enumerator,
+            eRender,
+            AudioDeviceRole::Output,
+            "eRender",
+            &render_defaults,
+            &at,
+        );
+        match render {
+            Ok((mut devices, mut flow_issues)) => {
+                audio_devices.append(&mut devices);
+                issues.append(&mut flow_issues);
+            }
+            Err(error) => issues.push(InventoryIssue {
+                code: "audio_output_enumeration_failed".into(),
+                message: error,
+                source: Some(InventorySource {
+                    provider: "MMDevice API".into(),
+                    member: Some("IMMDeviceEnumerator::EnumAudioEndpoints/eRender".into()),
+                    native_code: None,
+                }),
+                native_code: None,
+            }),
+        }
+
+        let capture = collect_audio_endpoints_for_flow(
+            &enumerator,
+            eCapture,
+            AudioDeviceRole::Input,
+            "eCapture",
+            &capture_defaults,
+            &at,
+        );
+        match capture {
+            Ok((mut devices, mut flow_issues)) => {
+                audio_devices.append(&mut devices);
+                issues.append(&mut flow_issues);
+            }
+            Err(error) => issues.push(InventoryIssue {
+                code: "audio_input_enumeration_failed".into(),
+                message: error,
+                source: Some(InventorySource {
+                    provider: "MMDevice API".into(),
+                    member: Some("IMMDeviceEnumerator::EnumAudioEndpoints/eCapture".into()),
+                    native_code: None,
+                }),
+                native_code: None,
+            }),
+        }
+
+        let finished_at = now_utc().unwrap_or_else(|| at.clone());
+        let state = if !audio_devices.is_empty() {
+            InventoryValueState::Available
+        } else if issues.is_empty() {
+            InventoryValueState::NotDetected
+        } else {
+            InventoryValueState::Error
+        };
+        let data = (state == InventoryValueState::Available).then_some(AudioPeripheralCategory {
+            audio_devices,
+            peripherals: Vec::new(),
+        });
+        Ok(CategoryCollection {
+            state,
+            started_at: at,
+            finished_at,
+            duration_ms: started.elapsed().as_millis().max(1).min(u64::MAX as u128) as u64,
+            data,
+            issues,
+            warnings: vec![
+                "Esta etapa enumera endpoints de reprodução e captura. Outros periféricos serão coletados separadamente."
+                    .into(),
+            ],
+        })
+    }
+
+    fn collect_audio_category() -> Result<CategoryCollection<AudioPeripheralCategory>, String> {
+        std::thread::Builder::new()
+            .name("qboa-audio-inventory".into())
+            .spawn(collect_audio_category_on_com_thread)
+            .map_err(|error| format!("Não foi possível iniciar a coleta de áudio: {error}"))?
+            .join()
+            .map_err(|_| "A thread de coleta de áudio foi encerrada inesperadamente.".into())?
     }
 
     fn now_utc() -> Option<String> {
@@ -3778,6 +4132,16 @@ pub(crate) fn collect_display_category() -> Result<CategoryCollection<DisplayCat
 
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn collect_display_category() -> Result<CategoryCollection<DisplayCategory>, String> {
+    Err("O Inventário Técnico está disponível somente no Windows.".into())
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn collect_audio_category() -> Result<CategoryCollection<AudioPeripheralCategory>, String> {
+    windows::collect_audio_category()
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn collect_audio_category() -> Result<CategoryCollection<AudioPeripheralCategory>, String> {
     Err("O Inventário Técnico está disponível somente no Windows.".into())
 }
 
