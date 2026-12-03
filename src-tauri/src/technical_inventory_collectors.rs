@@ -272,8 +272,13 @@ mod windows {
         use ::windows::Win32::Media::Audio::{IMMDevice, DEVICE_STATEMASK_ALL};
         use ::windows::Win32::System::Com::STGM_READ;
 
-        let collection = unsafe { enumerator.EnumAudioEndpoints(flow, ::windows::Win32::Media::Audio::DEVICE_STATE(DEVICE_STATEMASK_ALL)) }
-            .map_err(|error| format!("EnumAudioEndpoints({role_name}) falhou: {error}"))?;
+        let collection = unsafe {
+            enumerator.EnumAudioEndpoints(
+                flow,
+                ::windows::Win32::Media::Audio::DEVICE_STATE(DEVICE_STATEMASK_ALL),
+            )
+        }
+        .map_err(|error| format!("EnumAudioEndpoints({role_name}) falhou: {error}"))?;
         let count = unsafe { collection.GetCount() }
             .map_err(|error| format!("GetCount({role_name}) falhou: {error}"))?;
         let mut devices = Vec::with_capacity(count as usize);
@@ -513,8 +518,7 @@ mod windows {
         })
     }
 
-    pub(super) fn collect_audio_category(
-    ) -> Result<CategoryCollection<AudioPeripheralCategory>, String> {
+    pub(super) fn collect_audio_category() -> Result<CategoryCollection<AudioPeripheralCategory>, String> {
         std::thread::Builder::new()
             .name("qboa-audio-inventory".into())
             .spawn(collect_audio_category_on_com_thread)
