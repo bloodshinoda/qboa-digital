@@ -1201,7 +1201,7 @@ pub struct AudioPeripheralCategory {
     pub audio_devices: Vec<AudioDeviceInfo>,
     pub peripherals: Vec<PeripheralInfo>,
 }
-/// Estado global de efeitos de sistema exposto pelo endpoint MMDevice.
+/// Efeitos APO declarados nas propriedades FX de cada endpoint.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct AudioEnhancementsCategory {
     pub endpoints: Vec<AudioEnhancementEndpointInfo>,
@@ -1214,6 +1214,15 @@ pub struct AudioEnhancementEndpointInfo {
     pub state: Observed<String>,
     /// true quando PKEY_AudioEndpoint_Disable_SysFx desabilita os efeitos de sistema.
     pub system_effects_disabled: Observed<bool>,
+    /// APOs declarados pelo driver no IPropertyStore do endpoint.
+    pub effects: Vec<AudioEndpointApoInfo>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct AudioEndpointApoInfo {
+    pub category: String,
+    pub clsid: String,
+    pub name: Observed<String>,
+    pub property: String,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct AudioDeviceInfo {
