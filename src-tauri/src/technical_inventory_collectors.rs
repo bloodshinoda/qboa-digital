@@ -4,7 +4,8 @@
 //! Não executa PowerShell, não altera o sistema e não depende de Capacidades.
 
 use crate::technical_inventory::{
-    AudioDeviceInfo, AudioDeviceRole, AudioPeripheralCategory, BiosInfo, CategoryCollection,
+    AudioDeviceInfo, AudioDeviceRole, AudioEnhancementEndpointInfo, AudioEnhancementsCategory,
+    AudioPeripheralCategory, BiosInfo, CategoryCollection,
     CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind, DisplayCategory,
     DisplayColorProfile, DisplayColorProfileFormat, DisplayColorProfileScope, DisplayColorProfiles,
     DisplayConnectionState, DisplayInfo, DisplayMode, FirmwareCategory, FirmwareMode,
@@ -608,6 +609,197 @@ mod windows {
             .map_err(|_| {
                 String::from("A thread de coleta de áudio foi encerrada inesperadamente.")
             })?
+    }
+
+    fn audio_endpoint_registry_guid(endpoint_id: &str) -> Option<String> {
+        let guid = endpoint_id
+            .split("}.")
+            .nth(1)?
+            .split('}')
+            .next()?
+            .trim_start_matches('{');
+        (!guid.is_empty()).then(|| guid.to_string())
+    }
+
+    fn audio_endpoint_system_effects_disabled(endpoint_id: &str, flow: &str) -> Option<u32> {
+        let guid = audio_endpoint_registry_guid(endpoint_id)?;
+        let path = format!(
+            "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\{flow}\\{{{guid}}}\\Properties"
+        );
+        // PKEY_AudioEndpoint_Disable_SysFx = {1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E}, PID 5.
+        read_registry_dword(
+            &path,
+            "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5",
+        )
+    }
+
+    fn collect_audio_enhancements_on_com_thread(
+    ) -> Result<CategoryCollection<AudioEnhancementsCategory>, String> {
+        use ::windows::Win32::Media::Audio::{
+            eCapture, eRender, IMMDevice, MMDeviceEnumerator, DEVICE_STATEMASK_ALL,
+        };
+        use ::windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+            STGM_READ,
+        };
+        use ::windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+
+        struct ComApartment;
+        impl Drop for ComApartment {
+            fn drop(&mut self) {
+                unsafe { CoUninitialize() };
+            }
+        }
+
+        let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        if initialized.0 < 0 {
+            return Err(format!(
+                "Não foi possível inicializar COM para consultar aprimoramentos de áudio (HRESULT 0x{:08X}).",
+                initialized.0 as u32
+            ));
+        }
+        let _apartment = ComApartment;
+        let started = Instant::now();
+        let at = now_utc().ok_or_else(|| {
+            "Não foi possível obter horário UTC para consultar aprimoramentos de áudio.".to_string()
+        })?;
+        let enumerator: ::windows::Win32::Media::Audio::IMMDeviceEnumerator =
+            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+                .map_err(|error| format!("Não foi possível criar o enumerador MMDevice: {error}"))?;
+
+        let mut endpoints = Vec::new();
+        let mut issues = Vec::new();
+        for (flow, flow_name, role) in [
+            (eRender, "Render", AudioDeviceRole::Output),
+            (eCapture, "Capture", AudioDeviceRole::Input),
+        ] {
+            let collection = match unsafe {
+                enumerator.EnumAudioEndpoints(
+                    flow,
+                    ::windows::Win32::Media::Audio::DEVICE_STATE(DEVICE_STATEMASK_ALL),
+                )
+            } {
+                Ok(collection) => collection,
+                Err(error) => {
+                    issues.push(InventoryIssue {
+                        code: format!("audio_enhancements_{flow_name.to_ascii_lowercase()}_failed"),
+                        message: format!("Não foi possível enumerar endpoints {flow_name}: {error}"),
+                        source: Some(InventorySource {
+                            provider: "MMDevice API".into(),
+                            member: Some("IMMDeviceEnumerator::EnumAudioEndpoints".into()),
+                            native_code: None,
+                        }),
+                        native_code: None,
+                    });
+                    continue;
+                }
+            };
+            let count = unsafe { collection.GetCount() }
+                .map_err(|error| format!("GetCount({flow_name}) falhou: {error}"))?;
+            for index in 0..count {
+                let device: IMMDevice = match unsafe { collection.Item(index) } {
+                    Ok(device) => device,
+                    Err(error) => {
+                        issues.push(InventoryIssue {
+                            code: "audio_enhancements_endpoint_failed".into(),
+                            message: format!("Não foi possível abrir o endpoint {index} de {flow_name}: {error}"),
+                            source: Some(InventorySource {
+                                provider: "MMDevice API".into(),
+                                member: Some("IMMDeviceCollection::Item".into()),
+                                native_code: None,
+                            }),
+                            native_code: None,
+                        });
+                        continue;
+                    }
+                };
+                let endpoint_id = audio_endpoint_id(&device);
+                let property_store = unsafe { device.OpenPropertyStore(STGM_READ) }.ok();
+                let name = audio_property_observed(
+                    property_store.as_ref(),
+                    &PKEY_Device_FriendlyName,
+                    "PKEY_Device_FriendlyName",
+                    &at,
+                );
+                let device_id = endpoint_id
+                    .as_ref()
+                    .map(|value| observed(
+                        Sensitive {
+                            value: value.clone(),
+                            classification: SensitiveDataKind::AudioEndpointId,
+                        },
+                        "MMDevice API",
+                        "IMMDevice::GetId",
+                        &at,
+                    ))
+                    .unwrap_or_else(|| unavailable(&at, "IMMDevice::GetId não retornou o ID do endpoint."));
+                let state = unsafe { device.GetState() }
+                    .map(|value| observed(
+                        audio_endpoint_state_label(value.0),
+                        "MMDevice API",
+                        "IMMDevice::GetState",
+                        &at,
+                    ))
+                    .unwrap_or_else(|_| unavailable(&at, "IMMDevice::GetState não retornou o estado do endpoint."));
+                let system_effects_disabled = endpoint_id
+                    .as_deref()
+                    .and_then(|value| audio_endpoint_system_effects_disabled(value, flow_name))
+                    .map(|value| observed(
+                        value != 0,
+                        "Windows Registry / MMDevices",
+                        "PKEY_AudioEndpoint_Disable_SysFx",
+                        &at,
+                    ))
+                    .unwrap_or_else(|| unavailable(
+                        &at,
+                        "O endpoint não expôs PKEY_AudioEndpoint_Disable_SysFx; isso não significa que os aprimoramentos estejam desativados.",
+                    ));
+                endpoints.push(AudioEnhancementEndpointInfo {
+                    name,
+                    device_id,
+                    device_role: identified(
+                        role.clone(),
+                        "MMDevice API",
+                        &format!("IMMDeviceEnumerator::EnumAudioEndpoints/{flow_name}"),
+                        &at,
+                    ),
+                    state,
+                    system_effects_disabled,
+                });
+            }
+        }
+
+        let finished_at = now_utc().unwrap_or_else(|| at.clone());
+        let state = if !endpoints.is_empty() {
+            InventoryValueState::Available
+        } else if issues.is_empty() {
+            InventoryValueState::NotDetected
+        } else {
+            InventoryValueState::Error
+        };
+        let data = (state == InventoryValueState::Available)
+            .then_some(AudioEnhancementsCategory { endpoints });
+        Ok(CategoryCollection {
+            state,
+            started_at: at,
+            finished_at,
+            duration_ms: started.elapsed().as_millis().max(1).min(u64::MAX as u128) as u64,
+            data,
+            issues,
+            warnings: vec![
+                "Esta coleta lê somente o sinalizador global PKEY_AudioEndpoint_Disable_SysFx. Ela não enumera efeitos APO individuais nem altera configurações.".into(),
+            ],
+        })
+    }
+
+    pub(super) fn collect_audio_enhancements_category(
+    ) -> Result<CategoryCollection<AudioEnhancementsCategory>, String> {
+        std::thread::Builder::new()
+            .name("qboa-audio-enhancements".into())
+            .spawn(collect_audio_enhancements_on_com_thread)
+            .map_err(|error| format!("Não foi possível iniciar a coleta de aprimoramentos: {error}"))?
+            .join()
+            .map_err(|_| String::from("A thread de aprimoramentos de áudio foi encerrada inesperadamente."))?
     }
 
     fn now_utc() -> Option<String> {
@@ -4223,6 +4415,16 @@ pub(crate) fn collect_audio_category() -> Result<CategoryCollection<AudioPeriphe
 pub(crate) fn collect_audio_category() -> Result<CategoryCollection<AudioPeripheralCategory>, String>
 {
     Err("O Inventário Técnico está disponível somente no Windows.".into())
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn collect_audio_enhancements_category() -> Result<CategoryCollection<AudioEnhancementsCategory>, String> {
+    windows::collect_audio_enhancements_category()
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn collect_audio_enhancements_category() -> Result<CategoryCollection<AudioEnhancementsCategory>, String> {
+    Err("Os aprimoramentos de áudio estão disponíveis somente no Windows.".into())
 }
 
 #[cfg(target_os = "windows")]
