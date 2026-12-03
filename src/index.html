@@ -368,6 +368,25 @@
           <div id="audio-inventory-list" class="audio-inventory-list"></div>
           <p id="audio-inventory-note" class="audio-inventory-note"></p>
         </section>
+        <section id="audio-balance-card" class="audio-balance-card qboa-activity-target" data-activity="idle" aria-label="Teste de posicionamento estéreo">
+          <div class="audio-balance-heading">
+            <div><h3>Posicionamento estéreo</h3><p>Escolha uma posição para ouvir um ping isolado ou faça uma varredura completa.</p></div>
+            <span class="audio-balance-live-label">PING ESTÉREO</span>
+          </div>
+          <div class="audio-balance-scale" aria-hidden="true"><span>ESQUERDA</span><span>CENTRO</span><span>DIREITA</span></div>
+          <div class="audio-balance-bars" aria-hidden="true">
+            <div class="audio-balance-track"><span id="audio-balance-left-fill" style="width:50%"></span></div>
+            <div class="audio-balance-track"><span id="audio-balance-right-fill" style="width:50%"></span></div>
+          </div>
+          <input id="audio-balance-slider" class="audio-balance-slider" type="range" min="0" max="100" step="1" value="50" aria-label="Posição do ping no campo estéreo" aria-valuetext="Centro · 50% / 50%" />
+          <output id="audio-balance-position" class="audio-balance-position" for="audio-balance-slider">Centro · 50% / 50%</output>
+          <div class="audio-balance-actions">
+            <button id="audio-balance-sweep" class="primary-button" type="button">Iniciar varredura</button>
+            <button id="audio-balance-stop" class="secondary-button" type="button" hidden>Interromper</button>
+          </div>
+          <p id="audio-balance-status" class="audio-balance-status" aria-live="polite">Arraste o controle e solte para ouvir o ping na posição escolhida.</p>
+          <p class="audio-balance-note">O teste reproduz pela saída padrão do Windows. Use volume moderado.</p>
+        </section>
       </section>
 
       <div class="diagnostic-modal-actions"><button class="primary-button diagnostic-run-button" id="diagnostic-run-selected" type="button">Começar teste</button></div>
