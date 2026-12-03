@@ -3745,6 +3745,49 @@ async function playAudioBalancePing(position) {
   }, { once: true });
 }
 
+async function loadAudioBalanceOutputs() {
+  const select = document.getElementById("audio-balance-output");
+  const status = document.getElementById("audio-balance-status");
+  if (!select) return;
+  if (!navigator.mediaDevices?.enumerateDevices) {
+    select.disabled = true;
+    if (status) status.textContent = "Este ambiente não permite enumerar as saídas de áudio.";
+    return;
+  }
+  const previous = select.value;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const outputs = devices.filter((device) => device.kind === "audiooutput");
+    select.replaceChildren();
+    const defaultOption = document.createElement("option");
+    defaultOption.value = "";
+    defaultOption.textContent = "Saída padrão do Windows";
+    select.appendChild(defaultOption);
+    outputs.forEach((device, index) => {
+      const option = document.createElement("option");
+      option.value = device.deviceId;
+      option.textContent = device.label || ("Saída de áudio " + (index + 1));
+      select.appendChild(option);
+    });
+    select.disabled = typeof getAudioBalanceContext().setSinkId !== "function";
+    if (outputs.some((device) => device.deviceId === previous)) select.value = previous;
+    else select.value = "";
+    if (select.disabled && status) {
+      status.textContent = "A seleção de saída não é suportada nesta versão do WebView; será usada a saída padrão.";
+    }
+  } catch (error) {
+    select.disabled = true;
+    if (status) status.textContent = "Não foi possível listar as saídas de áudio: " + String(error);
+  }
+}
+
+async function applyAudioBalanceOutput() {
+  const select = document.getElementById("audio-balance-output");
+  const context = getAudioBalanceContext();
+  if (!select || typeof context.setSinkId !== "function") return;
+  await context.setSinkId(select.value || "");
+}
+
 function setAudioBalanceSweepActive(active) {
   const card = document.getElementById("audio-balance-card");
   const slider = document.getElementById("audio-balance-slider");
@@ -3764,6 +3807,8 @@ function stopAudioBalanceSweep(message = "Varredura interrompida.") {
     audioBalanceSweepTimer = null;
   }
   setAudioBalanceSweepActive(false);
+  const output = document.getElementById("audio-balance-output");
+  if (output) output.disabled = false;
   const status = document.getElementById("audio-balance-status");
   if (status) status.textContent = message;
 }
@@ -3774,38 +3819,51 @@ async function startAudioBalanceSweep() {
   const status = document.getElementById("audio-balance-status");
   if (!slider || !status) return;
   try {
+    await applyAudioBalanceOutput();
     const context = getAudioBalanceContext();
     if (context.state === "suspended") await context.resume();
   } catch (error) {
-    status.textContent = "Não foi possível iniciar o teste: " + String(error);
+    status.textContent = "Não foi possível preparar a saída selecionada: " + String(error);
     return;
   }
   stopAudioBalanceSweep("");
-  let position = 0;
-  slider.value = "0";
+  let position = 50;
+  let direction = -1;
+  let lastPingPosition = 50;
+  slider.value = "50";
   updateAudioBalanceVisual(position);
   setAudioBalanceSweepActive(true);
-  status.textContent = "Varredura em andamento: esquerda para direita.";
+  const output = document.getElementById("audio-balance-output");
+  if (output) output.disabled = true;
+  status.textContent = "Teste em andamento: centro → esquerda → centro → direita → centro…";
   void playAudioBalancePing(position).catch((error) => {
     stopAudioBalanceSweep("Falha ao reproduzir o ping: " + String(error));
   });
   audioBalanceSweepTimer = window.setInterval(() => {
-    position = Math.min(100, position + 2);
+    position += direction * 2;
+    if (position <= 0) {
+      position = 0;
+      direction = 1;
+    } else if (position >= 100) {
+      position = 100;
+      direction = -1;
+    }
     slider.value = String(position);
     updateAudioBalanceVisual(position);
-    void playAudioBalancePing(position).catch((error) => {
-      stopAudioBalanceSweep("Falha ao reproduzir o ping: " + String(error));
-    });
-    if (position >= 100) {
-      stopAudioBalanceSweep("Varredura concluída. Use o controle manual para repetir posições.");
+    if (Math.abs(position - lastPingPosition) >= 8 || position === 0 || position === 100 || position === 50) {
+      lastPingPosition = position;
+      void playAudioBalancePing(position).catch((error) => {
+        stopAudioBalanceSweep("Falha ao reproduzir o ping: " + String(error));
+      });
     }
-  }, 95);
+  }, 30);
 }
 
 function bindAudioBalanceTest() {
   const slider = document.getElementById("audio-balance-slider");
   const start = document.getElementById("audio-balance-sweep");
   const stop = document.getElementById("audio-balance-stop");
+  const output = document.getElementById("audio-balance-output");
   if (!slider || !start || !stop || slider.dataset.bound === "true") return;
   slider.dataset.bound = "true";
   updateAudioBalanceVisual(slider.value);
@@ -3837,8 +3895,20 @@ function bindAudioBalanceTest() {
       if (status) status.textContent = "Não foi possível reproduzir o ping: " + String(error);
     });
   });
+  if (output) {
+    output.addEventListener("change", async () => {
+      try {
+        await applyAudioBalanceOutput();
+        const status = document.getElementById("audio-balance-status");
+        if (status) status.textContent = "Saída selecionada: " + output.selectedOptions[0]?.textContent + ".";
+      } catch (error) {
+        const status = document.getElementById("audio-balance-status");
+        if (status) status.textContent = "Não foi possível selecionar esta saída: " + String(error);
+      }
+    });
+  }
   start.addEventListener("click", () => { void startAudioBalanceSweep(); });
-  stop.addEventListener("click", () => stopAudioBalanceSweep("Varredura interrompida pelo usuário."));
+  stop.addEventListener("click", () => stopAudioBalanceSweep("Teste interrompido pelo usuário."));
 }
 
 async function loadAudioInventory() {
@@ -3847,6 +3917,7 @@ async function loadAudioInventory() {
   const refresh = document.getElementById("audio-inventory-refresh");
   if (!summary || !list || !refresh) return;
   bindAudioBalanceTest();
+  void loadAudioBalanceOutputs();
   if (refresh.dataset.bound !== "true") {
     refresh.addEventListener("click", () => { void loadAudioInventory(); });
     refresh.dataset.bound = "true";
