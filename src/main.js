@@ -3689,10 +3689,9 @@ function renderAudioInventory(peripheralsSnapshot, enhancementsSnapshot) {
 
 
 function audioBalancePositionLabel(position) {
-  const value = Math.round(Number(position));
+  const value = Math.max(0, Math.min(100, Math.round(Number(position) || 0)));
   if (value === 50) return "Centro · 50% / 50%";
-  if (value < 50) return (100 - value * 2) + "% esquerda";
-  return ((value - 50) * 2) + "% direita";
+  return (100 - value) + "% esquerda · " + value + "% direita";
 }
 
 function updateAudioBalanceVisual(position) {
