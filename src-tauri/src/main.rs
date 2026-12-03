@@ -3179,11 +3179,13 @@ fn get_technical_inventory_audio_snapshot() -> Result<TechnicalInventoryAudioSna
 
 #[derive(Clone, Serialize)]
 struct TechnicalInventoryAudioEnhancementsSnapshot {
-    audio_enhancements: technical_inventory::CategoryCollection<technical_inventory::AudioEnhancementsCategory>,
+    audio_enhancements:
+        technical_inventory::CategoryCollection<technical_inventory::AudioEnhancementsCategory>,
 }
 
 #[tauri::command]
-fn get_technical_inventory_audio_enhancements_snapshot() -> Result<TechnicalInventoryAudioEnhancementsSnapshot, String> {
+fn get_technical_inventory_audio_enhancements_snapshot(
+) -> Result<TechnicalInventoryAudioEnhancementsSnapshot, String> {
     let audio_enhancements = technical_inventory_collectors::collect_audio_enhancements_category()?;
     Ok(TechnicalInventoryAudioEnhancementsSnapshot { audio_enhancements })
 }
