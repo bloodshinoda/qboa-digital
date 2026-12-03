@@ -3981,7 +3981,12 @@ mod windows {
                 "ProductName",
                 at,
             );
-            let edition = observed("IoTEnterpriseS".to_string(), "Windows Registry", "EditionID", at);
+            let edition = observed(
+                "IoTEnterpriseS".to_string(),
+                "Windows Registry",
+                "EditionID",
+                at,
+            );
             let build = observed(26100u32, "Windows Registry", "CurrentBuildNumber", at);
 
             let normalized = normalize_windows_product_name(raw, &edition, &build, at);
@@ -3991,7 +3996,10 @@ mod windows {
                 Some("Windows 11 IoT Enterprise LTSC 2024")
             );
             assert_eq!(
-                normalized.source.as_ref().map(|source| source.provider.as_str()),
+                normalized
+                    .source
+                    .as_ref()
+                    .map(|source| source.provider.as_str()),
                 Some("Windows identity normalization")
             );
         }
@@ -3999,7 +4007,12 @@ mod windows {
         #[test]
         fn preserves_registry_product_name_when_identity_does_not_match_known_mapping() {
             let at = "2026-12-03T20:34:42Z";
-            let raw = observed("Windows 10 Pro".to_string(), "Windows Registry", "ProductName", at);
+            let raw = observed(
+                "Windows 10 Pro".to_string(),
+                "Windows Registry",
+                "ProductName",
+                at,
+            );
             let edition = observed("Professional".to_string(), "Windows Registry", "EditionID", at);
             let build = observed(19045u32, "Windows Registry", "CurrentBuildNumber", at);
 
