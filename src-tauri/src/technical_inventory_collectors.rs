@@ -372,9 +372,7 @@ mod windows {
             // O PropertyStore do endpoint MMDevice nem sempre expõe os dados
             // do driver. Enriquecemos usando a instância PnP associada no registro
             // MMDevices e a tabela Win32_PnPSignedDriver, sem inferir pelo nome.
-            let pnp_id = endpoint_id
-                .as_deref()
-                .and_then(audio_endpoint_pnp_id);
+            let pnp_id = endpoint_id.as_deref().and_then(audio_endpoint_pnp_id);
             let driver = pnp_id
                 .as_deref()
                 .and_then(|id| driver_map.get(&normalize_pnp_device_id(id)));
@@ -411,19 +409,23 @@ mod windows {
                 });
 
             let pnp_device_id = pnp_id
-                .map(|id| observed(
-                    Sensitive {
-                        value: id,
-                        classification: SensitiveDataKind::PnpInstanceId,
-                    },
-                    "Registro MMDevices",
-                    "Properties/{b3f8fa53-0004-438e-9003-51a46e139bfc},2",
-                    at,
-                ))
-                .unwrap_or_else(|| unavailable(
-                    at,
-                    "O registro MMDevices não forneceu o identificador PnP associado ao endpoint.",
-                ));
+                .map(|id| {
+                    observed(
+                        Sensitive {
+                            value: id,
+                            classification: SensitiveDataKind::PnpInstanceId,
+                        },
+                        "Registro MMDevices",
+                        "Properties/{b3f8fa53-0004-438e-9003-51a46e139bfc},2",
+                        at,
+                    )
+                })
+                .unwrap_or_else(|| {
+                    unavailable(
+                        at,
+                        "O registro MMDevices não forneceu o identificador PnP associado ao endpoint.",
+                    )
+                });
 
             let is_default = endpoint_id
                 .as_ref()
