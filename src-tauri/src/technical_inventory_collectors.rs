@@ -680,7 +680,10 @@ mod windows {
                 Ok(collection) => collection,
                 Err(error) => {
                     issues.push(InventoryIssue {
-                        code: format!("audio_enhancements_{}_failed", flow_name.to_ascii_lowercase()),
+                        code: format!(
+                            "audio_enhancements_{}_failed",
+                            flow_name.to_ascii_lowercase()
+                        ),
                         message: format!(
                             "Não foi possível enumerar endpoints {flow_name}: {error}"
                         ),
