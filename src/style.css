@@ -1676,6 +1676,13 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 }
 .audio-balance-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 .audio-balance-heading h3 { margin:0 0 5px; font-size:1.02rem; }
+.audio-balance-output-label { color:rgba(255,255,255,.76); font-size:.78rem; font-weight:700; margin-bottom:-8px; }
+.audio-balance-output {
+  width:100%; min-width:0; padding:10px 12px; border:1px solid rgba(255,255,255,.18);
+  border-radius:8px; color:#f4f7f5; background:#202824; font:inherit; font-size:.86rem;
+}
+.audio-balance-output:disabled { opacity:.65; cursor:not-allowed; }
+
 .audio-balance-heading p { margin:0; color:rgba(255,255,255,.72); font-size:.84rem; line-height:1.5; }
 .audio-balance-live-label { padding:4px 8px; border:1px solid rgba(110,231,160,.34); border-radius:999px; color:#a7f3c5; font-size:.68rem; font-weight:800; letter-spacing:.07em; }
 .audio-balance-scale { display:flex; justify-content:space-between; gap:8px; color:rgba(255,255,255,.62); font-size:.69rem; font-weight:750; letter-spacing:.04em; }
