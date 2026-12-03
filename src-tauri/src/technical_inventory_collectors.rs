@@ -3460,16 +3460,9 @@ mod windows {
                     },
                     edid_product_code: product,
                     serial_number,
-                    connection_type: observed(
-                        if device_id.starts_with("DISPLAY\\") || device_id.starts_with("MONITOR\\")
-                        {
-                            "Display".to_string()
-                        } else {
-                            "Unknown".to_string()
-                        },
-                        "user32!EnumDisplayDevicesW",
-                        "DeviceID",
+                    connection_type: unavailable(
                         &at,
+                        "O Windows não informou o conector físico (HDMI, D-SUB, DisplayPort etc.).",
                     ),
                     connection_state: observed(
                         DisplayConnectionState::Connected,
