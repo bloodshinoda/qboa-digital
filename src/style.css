@@ -674,8 +674,10 @@ button.copy-pix-button:hover:not(:disabled) {
 .capability-heading p, .capability-card p { margin: 4px 0 10px; line-height: 1.45; }
 .capability-summary-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0 6px; }
 .capability-summary-actions span { font-size: .8rem; opacity: .75; }
-.capability-system { margin: 6px 0 12px; padding: 10px 12px; border-radius: 8px; background: var(--qboa-panel-strong); }
+.capability-system { min-height: 174px; display: flex; flex-direction: column; justify-content: center; margin: 6px 0 12px; padding: 10px 12px; border-radius: 8px; background: var(--qboa-panel-strong); }
 .capability-system p { margin: 3px 0; font-size: .85rem; }
+.capability-system.is-loading { align-items: center; text-align: center; }
+.capability-system .capability-loading { margin: 0; color: var(--qboa-muted, #b8bdc2); }
 .capability-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
 .capability-card { min-width: 0; padding: 12px; border: 1px solid rgba(255,255,255,.14); border-radius: 8px; background: var(--qboa-panel); }
 .capability-card h3 { margin: 0; font-size: .95rem; }
