@@ -676,11 +676,11 @@ mod windows {
             .collect()
     }
 
-    fn audio_apo_friendly_name(clsid: &str) -> Observed<String> {
-        let path = format!("CLSID\\{clsid}");
-        read_registry_string(&path, "") 
-            .map(|name| observed(name, "Windows COM Registry", "CLSID default value", &now_utc().unwrap_or_default()))
-            .unwrap_or_else(|| unavailable(&now_utc().unwrap_or_default(), "O CLSID foi identificado, mas não há nome amigável registrado."))
+    fn audio_apo_friendly_name(clsid: &str, at: &str) -> Observed<String> {
+        let path = format!("SOFTWARE\\Classes\\CLSID\\{clsid}");
+        read_registry_string(&path, "")
+            .map(|name| observed(name, "Windows COM Registry", "CLSID default value", at))
+            .unwrap_or_else(|| unavailable(at, "O CLSID foi identificado, mas não há nome amigável registrado."))
     }
 
     fn collect_audio_enhancements_on_com_thread(
@@ -832,7 +832,7 @@ mod windows {
                         for clsid in audio_apo_clsid_values(store, pid) {
                             effects.push(AudioEndpointApoInfo {
                                 category: category.into(),
-                                name: audio_apo_friendly_name(&clsid),
+                                name: audio_apo_friendly_name(&clsid, &at),
                                 clsid,
                                 property: property.into(),
                             });
