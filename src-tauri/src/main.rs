@@ -3167,7 +3167,8 @@ fn get_technical_inventory_display_snapshot() -> Result<TechnicalInventoryDispla
 
 #[derive(Clone, Serialize)]
 struct TechnicalInventoryAudioSnapshot {
-    audio_peripherals: technical_inventory::CategoryCollection<technical_inventory::AudioPeripheralCategory>,
+    audio_peripherals:
+        technical_inventory::CategoryCollection<technical_inventory::AudioPeripheralCategory>,
 }
 
 #[tauri::command]

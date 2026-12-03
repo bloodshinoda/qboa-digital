@@ -5,13 +5,13 @@
 
 use crate::technical_inventory::{
     AudioDeviceInfo, AudioDeviceRole, AudioPeripheralCategory, BiosInfo, CategoryCollection,
-    CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind,
-    DisplayCategory, DisplayColorProfile, DisplayColorProfileFormat, DisplayColorProfileScope,
-    DisplayColorProfiles, DisplayConnectionState, DisplayInfo, DisplayMode, FirmwareCategory,
-    FirmwareMode, GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo,
-    InventoryConfidence, InventoryIssue, InventorySource, InventoryValueState, MachineIdentity,
-    MemoryCategory, MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo,
-    Observed, OsArchitecture, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory, TpmInfo,
+    CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind, DisplayCategory,
+    DisplayColorProfile, DisplayColorProfileFormat, DisplayColorProfileScope, DisplayColorProfiles,
+    DisplayConnectionState, DisplayInfo, DisplayMode, FirmwareCategory, FirmwareMode,
+    GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo, InventoryConfidence,
+    InventoryIssue, InventorySource, InventoryValueState, MachineIdentity, MemoryCategory,
+    MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo, Observed,
+    OsArchitecture, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory, TpmInfo,
 };
 use std::time::Instant;
 
@@ -172,8 +172,6 @@ mod windows {
             .collect()
     }
 
-
-
     // Categoria 9 — endpoints de áudio (Core Audio / MMDevice).
     //
     // O trabalho COM roda em uma thread própria para não depender do modelo de
@@ -245,9 +243,7 @@ mod windows {
         enumerator: &::windows::Win32::Media::Audio::IMMDeviceEnumerator,
         flow: ::windows::Win32::Media::Audio::EDataFlow,
     ) -> std::collections::HashSet<String> {
-        use ::windows::Win32::Media::Audio::{
-            eCommunications, eConsole, eMultimedia,
-        };
+        use ::windows::Win32::Media::Audio::{eCommunications, eConsole, eMultimedia};
 
         let mut ids = std::collections::HashSet::new();
         for role in [eConsole, eMultimedia, eCommunications] {
@@ -273,7 +269,7 @@ mod windows {
             PKEY_Device_DeviceDesc, PKEY_Device_DriverVersion, PKEY_Device_FriendlyName,
             PKEY_Device_Manufacturer,
         };
-        use ::windows::Win32::Media::Audio::{DEVICE_STATEMASK_ALL, IMMDevice};
+        use ::windows::Win32::Media::Audio::{IMMDevice, DEVICE_STATEMASK_ALL};
         use ::windows::Win32::System::Com::STGM_READ;
 
         let collection = unsafe { enumerator.EnumAudioEndpoints(flow, DEVICE_STATEMASK_ALL) }
@@ -347,7 +343,9 @@ mod windows {
                         at,
                     )
                 })
-                .unwrap_or_else(|| unavailable(at, "IMMDevice::GetId não retornou o ID do endpoint."));
+                .unwrap_or_else(|| {
+                    unavailable(at, "IMMDevice::GetId não retornou o ID do endpoint.")
+                });
 
             let is_default = endpoint_id
                 .as_ref()
@@ -405,9 +403,7 @@ mod windows {
 
     fn collect_audio_category_on_com_thread(
     ) -> Result<CategoryCollection<AudioPeripheralCategory>, String> {
-        use ::windows::Win32::Media::Audio::{
-            eCapture, eRender, MMDeviceEnumerator,
-        };
+        use ::windows::Win32::Media::Audio::{eCapture, eRender, MMDeviceEnumerator};
         use ::windows::Win32::System::Com::{
             CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
         };
@@ -432,8 +428,9 @@ mod windows {
         let at = now_utc()
             .ok_or_else(|| "Não foi possível obter horário UTC para coletar áudio.".to_string())?;
         let enumerator: ::windows::Win32::Media::Audio::IMMDeviceEnumerator =
-            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
-                .map_err(|error| format!("Não foi possível criar o enumerador MMDevice: {error}"))?;
+            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.map_err(
+                |error| format!("Não foi possível criar o enumerador MMDevice: {error}"),
+            )?;
 
         let render_defaults = default_audio_endpoint_ids(&enumerator, eRender);
         let capture_defaults = default_audio_endpoint_ids(&enumerator, eCapture);
@@ -516,7 +513,8 @@ mod windows {
         })
     }
 
-    pub(super) fn collect_audio_category() -> Result<CategoryCollection<AudioPeripheralCategory>, String> {
+    pub(super) fn collect_audio_category(
+    ) -> Result<CategoryCollection<AudioPeripheralCategory>, String> {
         std::thread::Builder::new()
             .name("qboa-audio-inventory".into())
             .spawn(collect_audio_category_on_com_thread)
@@ -4136,12 +4134,14 @@ pub(crate) fn collect_display_category() -> Result<CategoryCollection<DisplayCat
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) fn collect_audio_category() -> Result<CategoryCollection<AudioPeripheralCategory>, String> {
+pub(crate) fn collect_audio_category() -> Result<CategoryCollection<AudioPeripheralCategory>, String>
+{
     windows::collect_audio_category()
 }
 
 #[cfg(not(target_os = "windows"))]
-pub(crate) fn collect_audio_category() -> Result<CategoryCollection<AudioPeripheralCategory>, String> {
+pub(crate) fn collect_audio_category() -> Result<CategoryCollection<AudioPeripheralCategory>, String>
+{
     Err("O Inventário Técnico está disponível somente no Windows.".into())
 }
 
