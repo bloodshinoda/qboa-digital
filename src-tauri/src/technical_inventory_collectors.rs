@@ -651,29 +651,31 @@ mod windows {
         }
     }
 
-    fn audio_apo_clsid_values(
-        store: &::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore,
-        pid: u32,
-    ) -> Vec<String> {
-        use ::windows::Win32::System::Com::CoTaskMemFree;
-        use ::windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
-
-        let key = audio_apo_property_key(pid);
-        let Ok(value) = (unsafe { store.GetValue(&key) }) else {
+    fn audio_apo_clsid_values(endpoint_id: &str, flow: &str, pid: u32) -> Vec<String> {
+        // Os CLSIDs dos APOs não ficam no IPropertyStore aberto por IMMDevice.
+        // O driver os declara em MMDevices\\Audio\\{Render|Capture}\\{GUID}\\FxProperties.
+        let Some(guid) = audio_endpoint_registry_guid(endpoint_id) else {
             return Vec::new();
         };
-        let Ok(raw) = (unsafe { PropVariantToStringAlloc(&value) }) else {
-            return Vec::new();
-        };
-        let text = unsafe { raw.to_string() }.unwrap_or_default();
-        unsafe { CoTaskMemFree(Some(raw.0 as *const c_void)) };
-        text.split(';')
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(|value| value.trim_matches(['{', '}']).to_ascii_uppercase())
-            .filter(|value| value.len() == 36 && value.chars().filter(|ch| *ch == '-').count() == 4)
-            .map(|value| format!("{{{value}}}"))
-            .collect()
+        let path = format!(
+            "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\{flow}\\{{{guid}}}\\FxProperties"
+        );
+        let value_name = format!("{{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}},{pid}");
+        read_registry_string(&path, &value_name)
+            .map(|raw| {
+                raw.split(';')
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(|value| value.trim_matches(['{', '}']).to_ascii_uppercase())
+                    .filter(|value| {
+                        value.len() == 36
+                            && value.chars().filter(|ch| *ch == '-').count() == 4
+                            && value.chars().all(|ch| ch.is_ascii_hexdigit() || ch == '-')
+                    })
+                    .map(|value| format!("{{{value}}}"))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     fn audio_apo_friendly_name(clsid: &str, at: &str) -> Observed<String> {
@@ -829,12 +831,12 @@ mod windows {
                         "O endpoint não expôs PKEY_AudioEndpoint_Disable_SysFx; isso não significa que os aprimoramentos estejam desativados.",
                     ));
                 let mut effects = Vec::new();
-                if let Some(store) = property_store.as_ref() {
+                if let Some(endpoint_id) = endpoint_id.as_deref() {
                     for pid in [1, 2, 5, 6, 7] {
                         let Some((category, property)) = audio_apo_property_label(pid) else {
                             continue;
                         };
-                        for clsid in audio_apo_clsid_values(store, pid) {
+                        for clsid in audio_apo_clsid_values(endpoint_id, flow_name, pid) {
                             effects.push(AudioEndpointApoInfo {
                                 category: category.into(),
                                 name: audio_apo_friendly_name(&clsid, &at),
@@ -878,7 +880,7 @@ mod windows {
             data,
             issues,
             warnings: vec![
-                "Esta coleta consulta IPropertyStore para identificar CLSIDs APO declarados pelo driver e lê o sinalizador global de efeitos. A presença de um APO não garante que esteja ativo no fluxo atual; nenhuma configuração é alterada.".into(),
+                "Esta coleta lê os CLSIDs APO declarados em FxProperties no Registro MMDevices e consulta o sinalizador global de efeitos. A presença de um APO associado não garante que esteja ativo no fluxo atual; nenhuma configuração é alterada.".into(),
             ],
         })
     }
