@@ -52,6 +52,8 @@ let lastStorageActivityLogAt = 0;
 let gpuTestSessionSnapshot = null;
 let gpuTestSamples = [];
 let gpuInventorySnapshot = null;
+let displayInventorySnapshot = null;
+let deadPixelSession = null;
 let capabilityInventoryCache = null;
 let capabilityInventoryRequest = null;
 const diagnosticActivityTargets = new Map();
@@ -59,6 +61,7 @@ const diagnosticActivityTargets = new Map();
 function diagnosticActivityTarget(reason) {
   if (reason.startsWith("inventory:cpu")) return document.querySelector("#cpu-test-panel .cpu-inventory-panel");
   if (reason.startsWith("inventory:gpu")) return document.querySelector("#gpu-test-panel .cpu-inventory-panel");
+  if (reason.startsWith("inventory:display")) return document.querySelector("#display-test-panel .display-inventory-panel");
   if (reason.startsWith("inventory:memory")) return document.getElementById("memory-inventory-panel");
   if (reason.startsWith("inventory:storage")) return null;
   if (reason.startsWith("starting:cpu") || reason.startsWith("session:cpu")) return document.querySelector("#cpu-test-panel .cpu-test-chart-panel");
@@ -310,6 +313,10 @@ const Qboa = {
     return invoke("get_gpu_inventory");
   },
 
+  async getTechnicalInventoryDisplaySnapshot() {
+    return invoke("get_technical_inventory_display_snapshot");
+  },
+
   async startGpuTest(profile) {
     return invoke("start_gpu_test", { profile });
   },
@@ -485,6 +492,7 @@ function renderCards() {
     recoveryPanel.hidden = true;
     const tests = [
       { id: "armazenamento", name: "Armazenamento", desc: "Espaço livre e informações disponíveis sobre os volumes." },
+      { id: "monitores", name: "Monitores", desc: "Identifica as telas conectadas, mostra modo, driver e perfil de cor e oferece a massagem de pixels presos." },
       { id: "teste_memoria", name: "Memória RAM", desc: "Inventaria os módulos e a frequência reportada, mostra as limitações de leitura de timings e executa o teste de integridade com perfil selecionável." },
       { id: "placa_de_video", name: "GPU", desc: "Teste de estabilidade com compute shader Direct3D 11, validação dos resultados e monitoramento térmico." },
       { id: "processador", name: "Processador", desc: "Teste de carga por 5, 15 ou 30 minutos, com gráfico de temperatura, utilização e frequência." },
@@ -3320,6 +3328,410 @@ async function cancelGpuTestFromUi() {
   }
 }
 
+
+function displayObservedValue(field, fallback = "Não informado") {
+  return field && field.value !== null && field.value !== undefined ? field.value : fallback;
+}
+
+function displayObservedSource(field) {
+  if (!field || typeof field !== "object") return "";
+  const provider = field.source?.provider;
+  const member = field.source?.member;
+  const confidence = field.confidence;
+  const confidenceLabel = {
+    confirmed: "confirmado",
+    inferred: "inferido",
+    estimated: "estimado",
+    unavailable: "indisponível"
+  }[confidence] || confidence;
+  const source = provider ? "Origem: " + provider + (member ? " · " + member : "") : "";
+  return [source, confidenceLabel ? "Confiança: " + confidenceLabel : ""].filter(Boolean).join(" · ");
+}
+
+function displayModeLabel(field) {
+  const mode = displayObservedValue(field, null);
+  if (!mode || typeof mode !== "object") return "Não informado";
+  const width = Number(mode.width_px);
+  const height = Number(mode.height_px);
+  const rate = Number(mode.refresh_rate_millihz);
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return "Não informado";
+  const refresh = Number.isFinite(rate)
+    ? (rate / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " Hz"
+    : "frequência não informada";
+  return width.toLocaleString("pt-BR") + " × " + height.toLocaleString("pt-BR") + " · " + refresh;
+}
+
+function appendDisplayMetric(container, label, value, field = null) {
+  const card = document.createElement("article");
+  card.className = "display-inventory-metric";
+  const caption = document.createElement("span");
+  caption.textContent = label;
+  const content = document.createElement("strong");
+  content.textContent = String(value);
+  const source = document.createElement("small");
+  source.textContent = displayObservedSource(field);
+  card.append(caption, content);
+  if (source.textContent) card.appendChild(source);
+  container.appendChild(card);
+}
+
+function renderDisplayInventory(snapshot) {
+  const summary = document.getElementById("display-inventory-summary");
+  const list = document.getElementById("display-inventory-list");
+  const note = document.getElementById("display-inventory-note");
+  const category = snapshot?.displays;
+  const displays = Array.isArray(category?.data?.displays) ? category.data.displays : [];
+  list.replaceChildren();
+  if (!displays.length) {
+    const empty = document.createElement("div");
+    empty.className = "display-inventory-empty";
+    empty.textContent = category?.state === "error"
+      ? "A coleta dos monitores falhou. Atualize para tentar novamente."
+      : "Nenhum monitor ativo foi identificado nesta sessão.";
+    list.appendChild(empty);
+    summary.textContent = category?.state === "error" ? "Coleta indisponível" : "Nenhum monitor detectado";
+    note.textContent = category?.issues?.map((issue) => issue.message).filter(Boolean).join(" ") || "";
+    return;
+  }
+
+  summary.textContent = displays.length + (displays.length === 1 ? " monitor identificado" : " monitores identificados");
+  note.textContent = "Identificação e modos são leituras do Windows. A massagem ocorre na tela em que o QBoa está aberto.";
+  displays.forEach((display, index) => {
+    const article = document.createElement("article");
+    article.className = "display-inventory-card";
+    const heading = document.createElement("header");
+    const title = document.createElement("h4");
+    const model = displayObservedValue(display.commercial_name, null) ||
+      displayObservedValue(display.friendly_name, null) ||
+      displayObservedValue(display.model, null) ||
+      ("Monitor " + (index + 1));
+    title.textContent = String(model);
+    const subtitle = document.createElement("p");
+    const manufacturer = displayObservedValue(display.manufacturer, null);
+    const productCode = displayObservedValue(display.edid_product_code, null);
+    const connection = displayObservedValue(display.connection_type, null);
+    subtitle.textContent = [manufacturer, productCode ? "Código " + productCode : null, connection]
+      .filter(Boolean).join(" · ") || "Identificação parcial";
+    heading.append(title, subtitle);
+
+    const grid = document.createElement("div");
+    grid.className = "display-inventory-grid";
+    const connectionState = displayObservedValue(display.connection_state, null);
+    const primary = displayObservedValue(display.is_primary, null);
+    const connectionLabel = [
+      connectionState === "connected" ? "Conectado" : connectionState === "disconnected" ? "Desconectado" : connectionState,
+      primary === true ? "Tela principal" : primary === false ? "Tela secundária" : null
+    ].filter(Boolean).join(" · ") || "Não informado";
+    appendDisplayMetric(grid, "Conexão", connectionLabel, display.connection_type);
+    appendDisplayMetric(grid, "Modo atual", displayModeLabel(display.current_mode), display.current_mode);
+    appendDisplayMetric(grid, "Modo nativo", displayModeLabel(display.native_mode), display.native_mode);
+    appendDisplayMetric(grid, "Fabricante", manufacturer || "Não informado", display.manufacturer);
+
+    const driver = [
+      displayObservedValue(display.driver_provider, null),
+      displayObservedValue(display.driver_version, null),
+      displayObservedValue(display.driver_date, null),
+      displayObservedValue(display.driver_inf, null)
+    ].filter(Boolean).join(" · ") || "Não informado";
+    appendDisplayMetric(grid, "Driver do monitor", driver, display.driver_version);
+
+    const colorProfiles = display.color_profiles || {};
+    const defaultProfile = displayObservedValue(colorProfiles.default_profile, null);
+    const profileList = displayObservedValue(colorProfiles.profiles, null);
+    let profileSummary = "Não informado";
+    if (Array.isArray(profileList)) {
+      if (profileList.length === 0) profileSummary = "Nenhum perfil adicional enumerado";
+      else profileSummary = profileList.map((profile) => displayObservedValue(profile.path, "Perfil sem caminho")).join(" · ");
+    }
+    appendDisplayMetric(grid, "Perfil de cor padrão", defaultProfile ? String(defaultProfile).split(/[\\\\/]/).pop() : "Não informado", colorProfiles.default_profile);
+    appendDisplayMetric(grid, "Perfis associados", profileSummary, colorProfiles.profiles);
+
+    article.append(heading, grid);
+    const details = document.createElement("details");
+    details.className = "display-inventory-provenance";
+    const detailSummary = document.createElement("summary");
+    detailSummary.textContent = "Detalhes técnicos e origem das leituras";
+    const detailList = document.createElement("div");
+    detailList.className = "display-inventory-detail-list";
+    [
+      ["Nome comercial", display.commercial_name],
+      ["Nome amigável", display.friendly_name],
+      ["Modelo", display.model],
+      ["Código EDID", display.edid_product_code],
+      ["Conexão", display.connection_type],
+      ["Driver · provedor", display.driver_provider],
+      ["Driver · versão", display.driver_version],
+      ["Driver · data", display.driver_date],
+      ["Driver · INF", display.driver_inf],
+      ["Perfil ICC/ICM padrão", colorProfiles.default_profile],
+      ["Escopo da associação de cor", colorProfiles.association_scope]
+    ].forEach(([label, field]) => {
+      const line = document.createElement("p");
+      const value = displayObservedValue(field);
+      const source = displayObservedSource(field);
+      line.textContent = label + ": " + value + (source ? " · " + source : "");
+      detailList.appendChild(line);
+    });
+    details.append(detailSummary, detailList);
+    article.appendChild(details);
+    list.appendChild(article);
+  });
+}
+
+async function loadDisplayInventory() {
+  const summary = document.getElementById("display-inventory-summary");
+  const list = document.getElementById("display-inventory-list");
+  const refresh = document.getElementById("display-inventory-refresh");
+  if (!summary || !list || !refresh) return;
+  refresh.disabled = true;
+  summary.textContent = "Consultando monitores e perfis de cor…";
+  list.replaceChildren();
+  setDiagnosticActivity("inventory:display", true);
+  try {
+    const snapshot = await Qboa.getTechnicalInventoryDisplaySnapshot();
+    displayInventorySnapshot = snapshot;
+    renderDisplayInventory(snapshot);
+  } catch (error) {
+    summary.textContent = "Não foi possível consultar os monitores";
+    list.replaceChildren();
+    const failure = document.createElement("div");
+    failure.className = "display-inventory-empty";
+    failure.textContent = String(error);
+    list.appendChild(failure);
+  } finally {
+    refresh.disabled = false;
+    setDiagnosticActivity("inventory:display", false);
+  }
+}
+
+const DEAD_PIXEL_COLORS = ["#ff0000", "#00ff00", "#0000ff", "#ffffff", "#000000", "#ffff00", "#00ffff", "#ff00ff"];
+
+function deadPixelCanvasSize() {
+  const canvas = document.getElementById("dead-pixel-canvas");
+  if (!canvas) return null;
+  const width = canvas.clientWidth || window.innerWidth;
+  const height = canvas.clientHeight || window.innerHeight;
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.max(1, Math.round(width * ratio));
+  canvas.height = Math.max(1, Math.round(height * ratio));
+  const context = canvas.getContext("2d");
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  if (deadPixelSession) deadPixelSession.canvasSize = { width, height };
+  drawDeadPixelOverlay();
+  return { width, height };
+}
+
+function drawDeadPixelOverlay() {
+  const session = deadPixelSession;
+  if (!session) return;
+  const canvas = document.getElementById("dead-pixel-canvas");
+  const context = canvas?.getContext("2d");
+  if (!context) return;
+  const width = canvas.clientWidth || window.innerWidth;
+  const height = canvas.clientHeight || window.innerHeight;
+  context.clearRect(0, 0, width, height);
+  context.fillStyle = "rgba(0,0,0,0.56)";
+  context.fillRect(0, 0, width, height);
+
+  const drawRegion = (region, index, preview) => {
+    const x = region.x * width;
+    const y = region.y * height;
+    const w = region.width * width;
+    const h = region.height * height;
+    if (session.phase === "running") {
+      context.fillStyle = DEAD_PIXEL_COLORS[session.colorIndex];
+      context.fillRect(x, y, w, h);
+      return;
+    }
+    context.fillStyle = preview ? "rgba(255,255,255,0.20)" : "rgba(110,231,160,0.16)";
+    context.fillRect(x, y, w, h);
+    context.strokeStyle = preview ? "#ffffff" : "#6ee7a0";
+    context.lineWidth = 2;
+    context.setLineDash(preview ? [7, 5] : []);
+    context.strokeRect(x, y, w, h);
+    context.setLineDash([]);
+    context.fillStyle = "#ffffff";
+    context.font = "600 14px Segoe UI, sans-serif";
+    context.fillText(String(index + 1), x + 7, y + 18);
+  };
+
+  session.regions.forEach((region, index) => drawRegion(region, index, false));
+  if (session.draft) drawRegion(session.draft, session.regions.length, true);
+}
+
+function updateDeadPixelSelectionControls() {
+  const session = deadPixelSession;
+  if (!session) return;
+  const count = session.regions.length;
+  document.getElementById("dead-pixel-region-count").textContent =
+    count + (count === 1 ? " região selecionada" : " regiões selecionadas");
+  document.getElementById("dead-pixel-undo").disabled = count === 0;
+  document.getElementById("dead-pixel-clear").disabled = count === 0;
+  document.getElementById("dead-pixel-start").disabled = count === 0;
+}
+
+function deadPixelPointerDown(event) {
+  if (!deadPixelSession || deadPixelSession.phase !== "selecting" || event.button !== 0) return;
+  const canvas = event.currentTarget;
+  const bounds = canvas.getBoundingClientRect();
+  const x = Math.max(0, Math.min(bounds.width, event.clientX - bounds.left));
+  const y = Math.max(0, Math.min(bounds.height, event.clientY - bounds.top));
+  deadPixelSession.pointerId = event.pointerId;
+  deadPixelSession.dragStart = { x, y };
+  deadPixelSession.draft = { x: x / bounds.width, y: y / bounds.height, width: 0, height: 0 };
+  canvas.setPointerCapture(event.pointerId);
+  event.preventDefault();
+  drawDeadPixelOverlay();
+}
+
+function deadPixelPointerMove(event) {
+  const session = deadPixelSession;
+  if (!session || session.phase !== "selecting" || session.pointerId !== event.pointerId || !session.dragStart) return;
+  const bounds = event.currentTarget.getBoundingClientRect();
+  const currentX = Math.max(0, Math.min(bounds.width, event.clientX - bounds.left));
+  const currentY = Math.max(0, Math.min(bounds.height, event.clientY - bounds.top));
+  const x = Math.min(session.dragStart.x, currentX);
+  const y = Math.min(session.dragStart.y, currentY);
+  const width = Math.abs(currentX - session.dragStart.x);
+  const height = Math.abs(currentY - session.dragStart.y);
+  session.draft = { x: x / bounds.width, y: y / bounds.height, width: width / bounds.width, height: height / bounds.height };
+  drawDeadPixelOverlay();
+  event.preventDefault();
+}
+
+function deadPixelPointerUp(event) {
+  const session = deadPixelSession;
+  if (!session || session.phase !== "selecting" || session.pointerId !== event.pointerId || !session.dragStart) return;
+  const bounds = event.currentTarget.getBoundingClientRect();
+  const currentX = Math.max(0, Math.min(bounds.width, event.clientX - bounds.left));
+  const currentY = Math.max(0, Math.min(bounds.height, event.clientY - bounds.top));
+  const x = Math.min(session.dragStart.x, currentX);
+  const y = Math.min(session.dragStart.y, currentY);
+  const width = Math.abs(currentX - session.dragStart.x);
+  const height = Math.abs(currentY - session.dragStart.y);
+  if (width >= 8 && height >= 8) {
+    session.regions.push({ x: x / bounds.width, y: y / bounds.height, width: width / bounds.width, height: height / bounds.height });
+  }
+  session.pointerId = null;
+  session.dragStart = null;
+  session.draft = null;
+  updateDeadPixelSelectionControls();
+  drawDeadPixelOverlay();
+  event.preventDefault();
+}
+
+function deadPixelPointerCancel(event) {
+  if (!deadPixelSession || deadPixelSession.pointerId !== event.pointerId) return;
+  deadPixelSession.pointerId = null;
+  deadPixelSession.dragStart = null;
+  deadPixelSession.draft = null;
+  drawDeadPixelOverlay();
+}
+
+function startDeadPixelMassage() {
+  const session = deadPixelSession;
+  if (!session || session.phase !== "selecting" || session.regions.length === 0) return;
+  session.phase = "running";
+  session.colorIndex = 0;
+  const overlay = document.getElementById("dead-pixel-overlay");
+  overlay.dataset.phase = "running";
+  document.getElementById("dead-pixel-guide").hidden = true;
+  document.getElementById("dead-pixel-running").hidden = false;
+  document.getElementById("dead-pixel-canvas").style.cursor = "default";
+  drawDeadPixelOverlay();
+  session.timer = window.setInterval(() => {
+    if (!deadPixelSession || deadPixelSession.phase !== "running") return;
+    deadPixelSession.colorIndex = (deadPixelSession.colorIndex + 1) % DEAD_PIXEL_COLORS.length;
+    drawDeadPixelOverlay();
+  }, 100);
+}
+
+async function openDeadPixelSession() {
+  if (deadPixelSession) return;
+  const overlay = document.getElementById("dead-pixel-overlay");
+  const appWindow = window.__TAURI__?.window?.getCurrentWindow?.();
+  deadPixelSession = {
+    phase: "selecting",
+    regions: [],
+    draft: null,
+    dragStart: null,
+    pointerId: null,
+    colorIndex: 0,
+    timer: null,
+    previousFullscreen: null,
+    appWindow
+  };
+  document.body.classList.add("dead-pixel-active");
+  overlay.classList.remove("hidden");
+  overlay.setAttribute("aria-hidden", "false");
+  overlay.dataset.phase = "selecting";
+  document.getElementById("dead-pixel-guide").hidden = false;
+  document.getElementById("dead-pixel-running").hidden = true;
+  document.getElementById("dead-pixel-canvas").style.cursor = "crosshair";
+  document.getElementById("dead-pixel-fullscreen-note").textContent =
+    "A massagem acontece na tela em que o QBoa está aberto.";
+  updateDeadPixelSelectionControls();
+  deadPixelCanvasSize();
+
+  try {
+    if (!appWindow || typeof appWindow.setFullscreen !== "function" || typeof appWindow.isFullscreen !== "function") {
+      throw new Error("O controle de tela cheia não está disponível nesta janela.");
+    }
+    deadPixelSession.previousFullscreen = await appWindow.isFullscreen();
+    await appWindow.setFullscreen(true);
+    document.getElementById("dead-pixel-fullscreen-note").textContent =
+      "Tela cheia ativa. Arraste para marcar uma ou mais regiões.";
+    deadPixelCanvasSize();
+  } catch (error) {
+    document.getElementById("dead-pixel-fullscreen-note").textContent =
+      "A tela cheia não foi ativada (" + String(error) + "). A massagem ficará limitada à janela do QBoa.";
+  }
+
+  document.addEventListener("keydown", handleDeadPixelKeyboard, true);
+  window.addEventListener("resize", deadPixelCanvasSize);
+  document.getElementById("dead-pixel-start").focus();
+}
+
+function handleDeadPixelKeyboard(event) {
+  if (!deadPixelSession) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    void closeDeadPixelSession();
+    return;
+  }
+  if (event.key === "Enter" && deadPixelSession.phase === "selecting") {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    startDeadPixelMassage();
+  }
+}
+
+async function closeDeadPixelSession() {
+  const session = deadPixelSession;
+  if (!session) return;
+  deadPixelSession = null;
+  if (session.timer !== null) window.clearInterval(session.timer);
+  document.removeEventListener("keydown", handleDeadPixelKeyboard, true);
+  window.removeEventListener("resize", deadPixelCanvasSize);
+  const overlay = document.getElementById("dead-pixel-overlay");
+  overlay.classList.add("hidden");
+  overlay.setAttribute("aria-hidden", "true");
+  overlay.dataset.phase = "closed";
+  document.body.classList.remove("dead-pixel-active");
+  const canvas = document.getElementById("dead-pixel-canvas");
+  const context = canvas?.getContext("2d");
+  if (context) context.clearRect(0, 0, canvas.width, canvas.height);
+  if (session.appWindow && session.previousFullscreen !== null) {
+    try {
+      await session.appWindow.setFullscreen(session.previousFullscreen);
+    } catch (error) {
+      console.warn("Não foi possível restaurar o estado da janela:", error);
+    }
+  }
+  document.getElementById("dead-pixel-open")?.focus();
+}
+
 function selectedStorageDiskIds() {
   const list = document.getElementById("storage-disk-list");
   if (!list) return [];
@@ -3525,16 +3937,19 @@ function openDiagnosticModal(target = null, mode = "quick") {
   const memoryPanel = document.getElementById("memory-test-panel");
   const cpuPanel = document.getElementById("cpu-test-panel");
   const gpuPanel = document.getElementById("gpu-test-panel");
+  const displayPanel = document.getElementById("display-test-panel");
   const isMemoryTest = target === "teste_memoria";
   const isCpuTest = target === "processador";
   const isGpuTest = target === "placa_de_video";
+  const isDisplayTest = target === "monitores";
   memoryPanel.hidden = !isMemoryTest;
   cpuPanel.hidden = !isCpuTest;
   gpuPanel.hidden = !isGpuTest;
-  modal.querySelector(".diagnostic-modal-actions").hidden = isMemoryTest || isCpuTest || isGpuTest;
-  document.getElementById("diagnostic-results").hidden = isMemoryTest || isCpuTest || isGpuTest;
+  displayPanel.hidden = !isDisplayTest;
+  modal.querySelector(".diagnostic-modal-actions").hidden = isMemoryTest || isCpuTest || isGpuTest || isDisplayTest;
+  document.getElementById("diagnostic-results").hidden = isMemoryTest || isCpuTest || isGpuTest || isDisplayTest;
   const generalSavedReports = modal.querySelector(".diagnostic-saved-reports:not(#gpu-saved-reports)");
-  if (generalSavedReports) generalSavedReports.hidden = isMemoryTest || isGpuTest;
+  if (generalSavedReports) generalSavedReports.hidden = isMemoryTest || isGpuTest || isDisplayTest;
   const gpuSavedReports = document.getElementById("gpu-saved-reports");
   if (gpuSavedReports) gpuSavedReports.hidden = !isGpuTest;
 
@@ -3597,6 +4012,7 @@ function openDiagnosticModal(target = null, mode = "quick") {
     teste_memoria: ["Memória RAM", "Inventário dos módulos físicos reportados pelo Windows e teste de integridade com cobertura configurável. O teste usa buffers próprios do QBoa, não acessa endereços físicos e não certifica toda a RAM física."],
     placa_de_video: ["Teste de estabilidade da GPU", "Executa carga sintética em compute shader Direct3D 11 no adaptador de hardware selecionado pelo Windows, valida os resultados e acompanha temperatura. Exige sensor térmico compatível; não testa toda a VRAM nem todos os recursos gráficos."],
     processador: ["Teste de processador", "Executa uma carga computacional controlada por 5, 15 ou 30 minutos, acompanhada de temperatura, utilização, frequência e verificações aritméticas. O resultado é salvo em um laudo local."],
+    monitores: ["Monitores", "Identifica os monitores conectados e apresenta resolução, frequência, driver e perfis de cor. A massagem alterna cores rapidamente nas regiões escolhidas; pode ajudar com pixels presos, mas não recupera pixels fisicamente mortos."],
     temperatura: ["Teste de temperaturas", "Consulta leituras de sensores compatíveis quando o Windows ou os provedores disponíveis as expõem. Sensor indisponível não significa temperatura normal."]
   };
   if (target && labels[target]) {
@@ -3628,6 +4044,10 @@ function openDiagnosticModal(target = null, mode = "quick") {
     void loadGpuInventory();
     void loadGpuTestSession();
     void loadGpuDiagnosticReports();
+    return;
+  }
+  if (isDisplayTest) {
+    void loadDisplayInventory();
     return;
   }
   void loadDiagnosticHistory(true);
@@ -3987,6 +4407,7 @@ async function cancelMemoryTestFromUi() {
 
 function closeDiagnosticModal() {
   if (completeDiagnosticRunning) return;
+  if (deadPixelSession) { void closeDeadPixelSession(); return; }
   const modal = document.getElementById("diagnostic-modal");
   modal.classList.add("hidden");
   modal.setAttribute("aria-hidden", "true");
@@ -4902,6 +5323,32 @@ async function registerEvents() {
   document.getElementById("gpu-inventory-refresh").addEventListener("click", () => {
     void loadGpuInventory();
   });
+  document.getElementById("display-inventory-refresh").addEventListener("click", () => {
+    void loadDisplayInventory();
+  });
+  document.getElementById("dead-pixel-open").addEventListener("click", () => {
+    void openDeadPixelSession();
+  });
+  document.getElementById("dead-pixel-start").addEventListener("click", startDeadPixelMassage);
+  document.getElementById("dead-pixel-cancel").addEventListener("click", () => { void closeDeadPixelSession(); });
+  document.getElementById("dead-pixel-stop").addEventListener("click", () => { void closeDeadPixelSession(); });
+  document.getElementById("dead-pixel-undo").addEventListener("click", () => {
+    if (!deadPixelSession || !deadPixelSession.regions.length) return;
+    deadPixelSession.regions.pop();
+    updateDeadPixelSelectionControls();
+    drawDeadPixelOverlay();
+  });
+  document.getElementById("dead-pixel-clear").addEventListener("click", () => {
+    if (!deadPixelSession) return;
+    deadPixelSession.regions = [];
+    updateDeadPixelSelectionControls();
+    drawDeadPixelOverlay();
+  });
+  const deadPixelCanvas = document.getElementById("dead-pixel-canvas");
+  deadPixelCanvas.addEventListener("pointerdown", deadPixelPointerDown);
+  deadPixelCanvas.addEventListener("pointermove", deadPixelPointerMove);
+  deadPixelCanvas.addEventListener("pointerup", deadPixelPointerUp);
+  deadPixelCanvas.addEventListener("pointercancel", deadPixelPointerCancel);
   document.getElementById("cpu-inventory-refresh").addEventListener("click", () => {
     void loadCpuInventory();
   });

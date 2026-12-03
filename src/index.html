@@ -338,12 +338,58 @@
         </details>
         <p class="cpu-test-safety-note">O teste exige uma referência térmica válida, é cancelável e interrompe a carga a 85 °C (limite conservador do QBoa, não o limite do fabricante) ou quando perde a telemetria. Em GPUs integradas sem sensor próprio, a temperatura da CPU é usada somente como referência indireta — nunca é apresentada como temperatura da GPU. A carga é aplicada em janelas de 650 ms com pausas de 350 ms. Não testa toda a VRAM, o pipeline de renderização completo nem certifica estabilidade universal.</p>
       </section>
+
+      <section id="display-test-panel" class="display-test-panel" hidden aria-label="Identificação de monitores e ferramenta de pixels">
+        <section class="display-inventory-panel">
+          <div class="display-inventory-heading">
+            <div><h3>Monitores detectados</h3><p id="display-inventory-summary" aria-live="polite">Consultando telas conectadas…</p></div>
+            <button class="secondary-button" id="display-inventory-refresh" type="button">Atualizar</button>
+          </div>
+          <div id="display-inventory-list" class="display-inventory-list"></div>
+          <p id="display-inventory-note" class="display-inventory-note"></p>
+        </section>
+        <section class="display-pixel-tool">
+          <div>
+            <h3>Pixels presos ou com comportamento anormal?</h3>
+            <p>A massagem alterna cores rapidamente nas áreas escolhidas. Ela pode ajudar com pixels presos, mas não recupera pixels fisicamente mortos.</p>
+            <p class="display-pixel-warning">A animação usa mudanças rápidas de cor. Não utilize se luzes piscantes causarem desconforto ou mal-estar.</p>
+          </div>
+          <button class="primary-button" id="dead-pixel-open" type="button">Massagear Pixels Mortos</button>
+        </section>
+      </section>
+
       <div class="diagnostic-modal-actions"><button class="primary-button diagnostic-run-button" id="diagnostic-run-selected" type="button">Começar teste</button></div>
       <p id="diagnostic-status" aria-live="polite"></p>
       <ul id="diagnostic-results" class="diagnostic-results"></ul>
       <details class="diagnostic-saved-reports"><summary>Laudos salvos neste computador</summary><p>Os relatórios ficam localmente e não são apagados automaticamente.</p><ul id="diagnostic-history" class="diagnostic-history"></ul></details>
     </section>
   </div>
+
+
+  <section id="dead-pixel-overlay" class="dead-pixel-overlay hidden" aria-hidden="true" data-phase="closed">
+    <canvas id="dead-pixel-canvas" aria-label="Seleção das regiões para massagem de pixels"></canvas>
+    <section id="dead-pixel-guide" class="dead-pixel-guide" aria-label="Selecionar regiões da tela">
+      <span class="eyebrow">QBoa Digital · Monitores</span>
+      <h2>Desenhe quadrados nas regiões que deseja massagear.</h2>
+      <p>Arraste o mouse sobre a tela para marcar uma ou mais áreas.</p>
+      <p class="dead-pixel-safety">As cores alternam rapidamente. Não utilize se luzes piscantes causarem desconforto.</p>
+      <p id="dead-pixel-fullscreen-note" class="dead-pixel-fullscreen-note" aria-live="polite">Preparando a tela de massagem…</p>
+      <div class="dead-pixel-selection-actions">
+        <span id="dead-pixel-region-count" aria-live="polite">0 regiões selecionadas</span>
+        <div>
+          <button id="dead-pixel-undo" class="secondary-button" type="button" disabled>Desfazer última</button>
+          <button id="dead-pixel-clear" class="secondary-button" type="button" disabled>Limpar áreas</button>
+          <button id="dead-pixel-cancel" class="secondary-button" type="button">Cancelar</button>
+          <button id="dead-pixel-start" class="primary-button" type="button" disabled>Iniciar massagem</button>
+        </div>
+      </div>
+      <p class="dead-pixel-shortcuts">Enter inicia a massagem · ESC cancela e sai</p>
+    </section>
+    <section id="dead-pixel-running" class="dead-pixel-running" hidden aria-live="polite">
+      <span>Massagem em andamento · ESC encerra</span>
+      <button id="dead-pixel-stop" class="secondary-button" type="button">Encerrar massagem</button>
+    </section>
+  </section>
 
   <script src="build-info.js"></script>
   <script type="module" src="main.js"></script>

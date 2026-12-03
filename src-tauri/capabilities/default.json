@@ -9,6 +9,7 @@
     "core:default",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
-    "core:window:allow-set-progress-bar"
+    "core:window:allow-set-progress-bar",
+    "core:window:allow-set-fullscreen"
   ]
 }
