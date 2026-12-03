@@ -1203,6 +1203,8 @@ pub struct AudioDeviceInfo {
     pub name: Observed<String>,
     pub manufacturer: Observed<String>,
     pub device_id: Observed<Sensitive<String>>,
+    /// ID PnP associado ao endpoint pelo registro MMDevices.
+    pub pnp_device_id: Observed<Sensitive<String>>,
     pub device_role: Observed<AudioDeviceRole>,
     pub is_default: Observed<bool>,
     pub state: Observed<String>,
