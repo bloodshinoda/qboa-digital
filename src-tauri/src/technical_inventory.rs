@@ -1214,7 +1214,7 @@ pub struct AudioEnhancementEndpointInfo {
     pub state: Observed<String>,
     /// true quando PKEY_AudioEndpoint_Disable_SysFx desabilita os efeitos de sistema.
     pub system_effects_disabled: Observed<bool>,
-    /// APOs declarados pelo driver no IPropertyStore do endpoint.
+    /// APOs declarados pelo driver em FxProperties no Registro MMDevices.
     pub effects: Vec<AudioEndpointApoInfo>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
