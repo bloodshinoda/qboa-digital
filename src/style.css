@@ -1629,3 +1629,40 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 @media(prefers-reduced-motion:reduce) {
   .dead-pixel-guide,.dead-pixel-running { transition:none; }
 }
+
+
+/* Diagnóstico de áudio: endpoints, drivers e APOs declarados pelo Windows. */
+.audio-test-panel { display:grid; gap:15px; margin:18px 0 8px; }
+.audio-test-panel[hidden] { display:none !important; }
+.audio-inventory-panel { display:grid; gap:13px; padding:15px; border:1px solid rgba(255,255,255,.16); border-radius:10px; background:rgba(0,0,0,.15); }
+.audio-inventory-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.audio-inventory-heading h3,.audio-device-group h3 { margin:0 0 5px; font-size:1.02rem; }
+.audio-inventory-heading p,.audio-inventory-note { margin:0; color:rgba(255,255,255,.72); font-size:.84rem; line-height:1.5; }
+.audio-inventory-list { display:grid; gap:16px; }
+.audio-device-group { display:grid; gap:10px; }
+.audio-device-group > h3 { padding-bottom:7px; border-bottom:1px solid rgba(255,255,255,.13); }
+.audio-device-card { display:grid; gap:11px; min-width:0; padding:13px; border:1px solid rgba(255,255,255,.12); border-radius:9px; background:rgba(255,255,255,.035); }
+.audio-device-card > header { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.audio-device-card h4 { margin:0; font-size:.94rem; overflow-wrap:anywhere; }
+.audio-device-badges { display:flex; gap:6px; flex-wrap:wrap; }
+.audio-state-badge,.audio-default-badge { padding:4px 8px; border:1px solid rgba(255,255,255,.2); border-radius:999px; color:rgba(255,255,255,.76); font-size:.7rem; font-weight:750; }
+.audio-state-badge.active { border-color:rgba(110,231,160,.4); background:rgba(110,231,160,.09); color:#a7f3c5; }
+.audio-default-badge { border-color:rgba(123,190,255,.38); background:rgba(123,190,255,.08); color:#b9dcff; }
+.audio-device-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.audio-device-metric { display:grid; gap:4px; min-width:0; padding:9px 10px; border-radius:7px; background:rgba(0,0,0,.18); }
+.audio-device-metric span { color:rgba(255,255,255,.64); font-size:.72rem; }
+.audio-device-metric strong { font-size:.82rem; overflow-wrap:anywhere; }
+.audio-effects-section { display:grid; gap:7px; }
+.audio-effects-section h5 { margin:0; font-size:.8rem; }
+.audio-effects-list { display:grid; gap:6px; margin:0; padding:0; list-style:none; }
+.audio-effects-list li { display:grid; gap:3px; padding:8px 10px; border-left:2px solid rgba(110,231,160,.55); border-radius:0 6px 6px 0; background:rgba(110,231,160,.055); }
+.audio-effects-list strong { font-size:.8rem; overflow-wrap:anywhere; }
+.audio-effects-list small,.audio-effects-empty { color:rgba(255,255,255,.62); font-size:.72rem; line-height:1.4; overflow-wrap:anywhere; }
+.audio-effects-empty { margin:0; }
+.audio-technical-details { padding-top:8px; border-top:1px solid rgba(255,255,255,.1); }
+.audio-technical-details summary { cursor:pointer; font-size:.78rem; font-weight:700; }
+.audio-technical-detail-body { display:grid; gap:5px; padding-top:8px; }
+.audio-technical-detail-body p { margin:0; color:rgba(255,255,255,.62); font-size:.7rem; line-height:1.4; overflow-wrap:anywhere; }
+.audio-inventory-empty { padding:15px; border:1px dashed rgba(255,255,255,.18); border-radius:8px; color:rgba(255,255,255,.72); font-size:.86rem; }
+@media(max-width:650px) { .audio-device-metrics { grid-template-columns:1fr 1fr; } }
+@media(max-width:440px) { .audio-device-metrics { grid-template-columns:1fr; } }
