@@ -5,14 +5,14 @@
 
 use crate::technical_inventory::{
     AudioDeviceInfo, AudioDeviceRole, AudioEnhancementEndpointInfo, AudioEnhancementsCategory,
-    AudioPeripheralCategory, BiosInfo, CategoryCollection,
-    CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind, DisplayCategory,
-    DisplayColorProfile, DisplayColorProfileFormat, DisplayColorProfileScope, DisplayColorProfiles,
-    DisplayConnectionState, DisplayInfo, DisplayMode, FirmwareCategory, FirmwareMode,
-    GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo, InventoryConfidence,
-    InventoryIssue, InventorySource, InventoryValueState, MachineIdentity, MemoryCategory,
-    MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo, Observed,
-    OsArchitecture, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory, TpmInfo,
+    AudioPeripheralCategory, BiosInfo, CategoryCollection, CpuArchitecture, CpuCategory,
+    CpuInstructionSet, DeviceKind, DisplayCategory, DisplayColorProfile, DisplayColorProfileFormat,
+    DisplayColorProfileScope, DisplayColorProfiles, DisplayConnectionState, DisplayInfo,
+    DisplayMode, FirmwareCategory, FirmwareMode, GpuAdapterInfo, GpuAdapterKind, GpuCategory,
+    GraphicsApiInfo, InventoryConfidence, InventoryIssue, InventorySource, InventoryValueState,
+    MachineIdentity, MemoryCategory, MemoryFormFactor, MemoryModuleInfo, MemoryTechnology,
+    MotherboardInfo, Observed, OsArchitecture, ProcessorInfo, Sensitive, SensitiveDataKind,
+    SystemCategory, TpmInfo,
 };
 use std::time::Instant;
 
@@ -627,14 +627,12 @@ mod windows {
             "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\{flow}\\{{{guid}}}\\Properties"
         );
         // PKEY_AudioEndpoint_Disable_SysFx = {1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E}, PID 5.
-        read_registry_dword(
-            &path,
-            "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5",
-        )
+        read_registry_dword(&path, "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5")
     }
 
     fn collect_audio_enhancements_on_com_thread(
     ) -> Result<CategoryCollection<AudioEnhancementsCategory>, String> {
+        use ::windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
         use ::windows::Win32::Media::Audio::{
             eCapture, eRender, IMMDevice, MMDeviceEnumerator, DEVICE_STATEMASK_ALL,
         };
@@ -642,7 +640,6 @@ mod windows {
             CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
             STGM_READ,
         };
-        use ::windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 
         struct ComApartment;
         impl Drop for ComApartment {
@@ -664,8 +661,9 @@ mod windows {
             "Não foi possível obter horário UTC para consultar aprimoramentos de áudio.".to_string()
         })?;
         let enumerator: ::windows::Win32::Media::Audio::IMMDeviceEnumerator =
-            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
-                .map_err(|error| format!("Não foi possível criar o enumerador MMDevice: {error}"))?;
+            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.map_err(
+                |error| format!("Não foi possível criar o enumerador MMDevice: {error}"),
+            )?;
 
         let mut endpoints = Vec::new();
         let mut issues = Vec::new();
@@ -683,7 +681,9 @@ mod windows {
                 Err(error) => {
                     issues.push(InventoryIssue {
                         code: format!("audio_enhancements_{flow_name.to_ascii_lowercase()}_failed"),
-                        message: format!("Não foi possível enumerar endpoints {flow_name}: {error}"),
+                        message: format!(
+                            "Não foi possível enumerar endpoints {flow_name}: {error}"
+                        ),
                         source: Some(InventorySource {
                             provider: "MMDevice API".into(),
                             member: Some("IMMDeviceEnumerator::EnumAudioEndpoints".into()),
@@ -702,7 +702,9 @@ mod windows {
                     Err(error) => {
                         issues.push(InventoryIssue {
                             code: "audio_enhancements_endpoint_failed".into(),
-                            message: format!("Não foi possível abrir o endpoint {index} de {flow_name}: {error}"),
+                            message: format!(
+                                "Não foi possível abrir o endpoint {index} de {flow_name}: {error}"
+                            ),
                             source: Some(InventorySource {
                                 provider: "MMDevice API".into(),
                                 member: Some("IMMDeviceCollection::Item".into()),
@@ -723,24 +725,35 @@ mod windows {
                 );
                 let device_id = endpoint_id
                     .as_ref()
-                    .map(|value| observed(
-                        Sensitive {
-                            value: value.clone(),
-                            classification: SensitiveDataKind::AudioEndpointId,
-                        },
-                        "MMDevice API",
-                        "IMMDevice::GetId",
-                        &at,
-                    ))
-                    .unwrap_or_else(|| unavailable(&at, "IMMDevice::GetId não retornou o ID do endpoint."));
+                    .map(|value| {
+                        observed(
+                            Sensitive {
+                                value: value.clone(),
+                                classification: SensitiveDataKind::AudioEndpointId,
+                            },
+                            "MMDevice API",
+                            "IMMDevice::GetId",
+                            &at,
+                        )
+                    })
+                    .unwrap_or_else(|| {
+                        unavailable(&at, "IMMDevice::GetId não retornou o ID do endpoint.")
+                    });
                 let state = unsafe { device.GetState() }
-                    .map(|value| observed(
-                        audio_endpoint_state_label(value.0),
-                        "MMDevice API",
-                        "IMMDevice::GetState",
-                        &at,
-                    ))
-                    .unwrap_or_else(|_| unavailable(&at, "IMMDevice::GetState não retornou o estado do endpoint."));
+                    .map(|value| {
+                        observed(
+                            audio_endpoint_state_label(value.0),
+                            "MMDevice API",
+                            "IMMDevice::GetState",
+                            &at,
+                        )
+                    })
+                    .unwrap_or_else(|_| {
+                        unavailable(
+                            &at,
+                            "IMMDevice::GetState não retornou o estado do endpoint.",
+                        )
+                    });
                 let system_effects_disabled = endpoint_id
                     .as_deref()
                     .and_then(|value| audio_endpoint_system_effects_disabled(value, flow_name))
@@ -797,9 +810,13 @@ mod windows {
         std::thread::Builder::new()
             .name("qboa-audio-enhancements".into())
             .spawn(collect_audio_enhancements_on_com_thread)
-            .map_err(|error| format!("Não foi possível iniciar a coleta de aprimoramentos: {error}"))?
+            .map_err(|error| {
+                format!("Não foi possível iniciar a coleta de aprimoramentos: {error}")
+            })?
             .join()
-            .map_err(|_| String::from("A thread de aprimoramentos de áudio foi encerrada inesperadamente."))?
+            .map_err(|_| {
+                String::from("A thread de aprimoramentos de áudio foi encerrada inesperadamente.")
+            })?
     }
 
     fn now_utc() -> Option<String> {
@@ -4418,7 +4435,8 @@ pub(crate) fn collect_audio_category() -> Result<CategoryCollection<AudioPeriphe
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) fn collect_audio_enhancements_category() -> Result<CategoryCollection<AudioEnhancementsCategory>, String> {
+pub(crate) fn collect_audio_enhancements_category(
+) -> Result<CategoryCollection<AudioEnhancementsCategory>, String> {
     windows::collect_audio_enhancements_category()
 }
 
