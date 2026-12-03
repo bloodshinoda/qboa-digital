@@ -432,6 +432,9 @@ fn is_rfc3339_utc(value: &str) -> bool {
 pub enum SensitiveDataKind {
     HardwareSerial,
     NetworkMac,
+    /// Identificador lógico de endpoint da API MMDevice (Core Audio).
+    AudioEndpointId,
+    /// Identificador de instância Plug and Play do dispositivo.
     PnpInstanceId,
 }
 
