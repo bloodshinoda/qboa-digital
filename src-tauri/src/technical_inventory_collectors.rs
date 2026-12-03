@@ -198,7 +198,19 @@ mod windows {
     }
 
     fn audio_endpoint_pnp_id(endpoint_id: &str) -> Option<String> {
-        let guid = endpoint_id.rsplit("}.").next()?.trim_matches(['{', '}']);
+        // IMMDevice::GetId retorna um identificador completo no formato
+        // `\\\\?\\SWD#MMDEVAPI#{0.0.0.00000000}.{GUID}#{...}`.
+        // Para localizar a chave MMDevices, precisamos somente do GUID
+        // entre `}.` e o próximo `}`, descartando o sufixo de interface.
+        let guid = endpoint_id
+            .split("}.")
+            .nth(1)?
+            .split('}')
+            .next()?
+            .trim_start_matches('{');
+        if guid.is_empty() {
+            return None;
+        }
         let value_name = wide("{b3f8fa53-0004-438e-9003-51a46e139bfc},2");
         // Render e Capture possuem árvores de registro separadas.
         for flow in ["Render", "Capture"] {
