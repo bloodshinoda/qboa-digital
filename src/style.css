@@ -1666,3 +1666,33 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 .audio-inventory-empty { padding:15px; border:1px dashed rgba(255,255,255,.18); border-radius:8px; color:rgba(255,255,255,.72); font-size:.86rem; }
 @media(max-width:650px) { .audio-device-metrics { grid-template-columns:1fr 1fr; } }
 @media(max-width:440px) { .audio-device-metrics { grid-template-columns:1fr; } }
+
+
+/* Teste de posicionamento estéreo e panoramização do sinal de áudio. */
+.audio-balance-card {
+  display:grid; gap:13px; min-width:0; padding:16px;
+  border:1px solid rgba(255,255,255,.16); border-radius:10px;
+  background:rgba(0,0,0,.15);
+}
+.audio-balance-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.audio-balance-heading h3 { margin:0 0 5px; font-size:1.02rem; }
+.audio-balance-heading p { margin:0; color:rgba(255,255,255,.72); font-size:.84rem; line-height:1.5; }
+.audio-balance-live-label { padding:4px 8px; border:1px solid rgba(110,231,160,.34); border-radius:999px; color:#a7f3c5; font-size:.68rem; font-weight:800; letter-spacing:.07em; }
+.audio-balance-scale { display:flex; justify-content:space-between; gap:8px; color:rgba(255,255,255,.62); font-size:.69rem; font-weight:750; letter-spacing:.04em; }
+.audio-balance-bars { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+.audio-balance-track { height:9px; overflow:hidden; border-radius:999px; background:rgba(255,255,255,.10); }
+.audio-balance-track span { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,#48c77b,#8ce7ad); transition:width 90ms linear; }
+.audio-balance-slider { display:block; width:100%; height:24px; margin:0; accent-color:#6ee7a0; cursor:pointer; touch-action:pan-y; }
+.audio-balance-slider:disabled { cursor:not-allowed; opacity:.72; }
+.audio-balance-position { display:block; color:#e8f8ee; font-size:.88rem; font-weight:750; text-align:center; font-variant-numeric:tabular-nums; }
+.audio-balance-actions { display:flex; justify-content:center; gap:9px; flex-wrap:wrap; }
+.audio-balance-actions button { min-width:155px; }
+.audio-balance-actions button[hidden] { display:none !important; }
+.audio-balance-status,.audio-balance-note { margin:0; color:rgba(255,255,255,.70); font-size:.78rem; line-height:1.45; text-align:center; }
+.audio-balance-note { color:rgba(255,255,255,.52); font-size:.72rem; }
+.audio-balance-card[data-activity="working"] { border-color:rgba(110,231,160,.24); }
+@media(max-width:460px) {
+  .audio-balance-card { padding:12px; }
+  .audio-balance-actions { flex-direction:column; }
+  .audio-balance-actions button { width:100%; }
+}
