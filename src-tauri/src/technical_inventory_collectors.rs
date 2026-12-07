@@ -331,6 +331,7 @@ mod windows {
         role_name: &str,
         default_ids: &std::collections::HashSet<String>,
         driver_map: &std::collections::HashMap<String, PnpDriverFields>,
+        problem_map: &std::collections::HashMap<String, Option<u32>>,
         at: &str,
     ) -> Result<(Vec<AudioDeviceInfo>, Vec<InventoryIssue>), String> {
         use ::windows::Win32::Devices::FunctionDiscovery::{
@@ -409,6 +410,31 @@ mod windows {
                 .unwrap_or_else(|| unavailable(
                     at,
                     "A versão do driver não foi encontrada para a instância PnP associada ao endpoint.",
+                ));
+            let problem_code = pnp_id
+                .as_deref()
+                .and_then(|id| problem_map.get(&normalize_pnp_device_id(id)).copied().flatten());
+            let driver_status = pnp_device_state(problem_code)
+                .map(|value| observed(
+                    value,
+                    "WMI/Win32_PnPEntity",
+                    "ConfigManagerErrorCode",
+                    at,
+                ))
+                .unwrap_or_else(|| unavailable(
+                    at,
+                    "O Windows não forneceu ConfigManagerErrorCode para a instância PnP associada.",
+                ));
+            let driver_problem_code = problem_code
+                .map(|value| observed(
+                    value,
+                    "WMI/Win32_PnPEntity",
+                    "ConfigManagerErrorCode",
+                    at,
+                ))
+                .unwrap_or_else(|| unavailable(
+                    at,
+                    "Código de problema PnP indisponível para a instância associada.",
                 ));
 
             let device_id = endpoint_id
@@ -496,6 +522,8 @@ mod windows {
                 is_default,
                 state,
                 driver_version,
+                driver_status,
+                driver_problem_code,
             });
         }
 
@@ -537,6 +565,7 @@ mod windows {
         let capture_defaults = default_audio_endpoint_ids(&enumerator, eCapture);
         // Consulta única por coleta; os metadados são associados somente por PnP ID exato.
         let driver_map = pnp_driver_map();
+        let problem_map = pnp_problem_map();
 
         let mut audio_devices = Vec::new();
         let mut issues = Vec::new();
@@ -547,6 +576,7 @@ mod windows {
             "eRender",
             &render_defaults,
             &driver_map,
+            &problem_map,
             &at,
         );
         match render {
@@ -4158,6 +4188,105 @@ mod windows {
             return None;
         }
         Some(matched.1)
+    }
+
+    // Lê o código de problema diretamente da entidade PnP. O código 28
+    // (CM_PROB_FAILED_INSTALL) é a evidência explícita de driver ausente;
+    // falha de associação com Win32_PnPSignedDriver, isoladamente, não basta.
+    fn pnp_problem_map() -> std::collections::HashMap<String, Option<u32>> {
+        use ::windows::core::{BSTR, PCWSTR};
+        use ::windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize,
+            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL,
+            RPC_C_IMP_LEVEL_IMPERSONATE,
+        };
+        use ::windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
+        use ::windows::Win32::System::Variant::VARIANT;
+        use ::windows::Win32::System::Wmi::{
+            IEnumWbemClassObject, IWbemClassObject, IWbemLocator, WbemLocator,
+            WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE,
+        };
+
+        fn property_string(object: &IWbemClassObject, name: PCWSTR) -> Option<String> {
+            let mut value = VARIANT::default();
+            unsafe { object.Get(name, 0, &mut value, None, None) }.ok()?;
+            let value = BSTR::try_from(&value).ok()?.to_string().trim().to_string();
+            (!value.is_empty()).then_some(value)
+        }
+
+        fn property_u32(object: &IWbemClassObject, name: PCWSTR) -> Option<u32> {
+            property_string(object, name)?.parse().ok()
+        }
+
+        std::thread::Builder::new()
+            .name("qboa-pnp-problems".into())
+            .spawn(|| {
+                let init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+                let initialized_here = init.is_ok();
+                if !initialized_here && init.0 != 0x80010106u32 as i32 {
+                    return std::collections::HashMap::new();
+                }
+                let result = (|| {
+                    let locator: IWbemLocator = unsafe {
+                        CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)
+                    }.ok()?;
+                    let namespace = BSTR::from("ROOT\\CIMV2");
+                    let empty = BSTR::new();
+                    let services = unsafe {
+                        locator.ConnectServer(&namespace, &empty, &empty, &empty, 0, &empty, None)
+                    }.ok()?;
+                    unsafe {
+                        CoSetProxyBlanket(&services, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, None,
+                            RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE)
+                    }.ok()?;
+                    let language = BSTR::from("WQL");
+                    let query = BSTR::from(
+                        "SELECT PNPDeviceID, ConfigManagerErrorCode FROM Win32_PnPEntity"
+                    );
+                    let enumerator: IEnumWbemClassObject = unsafe {
+                        services.ExecQuery(&language, &query,
+                            WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, None)
+                    }.ok()?;
+                    let mut map = std::collections::HashMap::new();
+                    loop {
+                        let mut objects = [None];
+                        let mut returned = 0;
+                        if unsafe { enumerator.Next(WBEM_INFINITE, &mut objects, &mut returned) }.is_err()
+                            || returned == 0
+                        {
+                            break;
+                        }
+                        let Some(object) = objects[0].as_ref() else { continue };
+                        let Some(id) = property_string(object, ::windows::core::w!("PNPDeviceID")) else {
+                            continue;
+                        };
+                        let code = property_u32(
+                            object,
+                            ::windows::core::w!("ConfigManagerErrorCode"),
+                        );
+                        map.insert(normalize_pnp_device_id(&id), code);
+                    }
+                    Some(map)
+                })().unwrap_or_default();
+                if initialized_here {
+                    unsafe { CoUninitialize(); }
+                }
+                result
+            })
+            .map(|worker| worker.join().ok())
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    }
+
+    fn pnp_device_state(code: Option<u32>) -> Option<PnpDeviceState> {
+        match code {
+            Some(0) => Some(PnpDeviceState::Started),
+            Some(22) => Some(PnpDeviceState::Disabled),
+            Some(28) => Some(PnpDeviceState::Missing),
+            Some(_) => Some(PnpDeviceState::Error),
+            None => None,
+        }
     }
 
     fn pnp_driver_map() -> std::collections::HashMap<String, PnpDriverFields> {
