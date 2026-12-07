@@ -497,8 +497,7 @@ mod windows {
             }
         }
 
-        let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        if initialized.0 < 0 {
+        let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };        if initialized.0 < 0 {
             return Err(format!(
                 "Não foi possível inicializar COM para consultar o áudio (HRESULT 0x{:08X}).",
                 initialized.0 as u32
@@ -835,177 +834,147 @@ mod windows {
             InitPropVariantFromCLSID, PropVariantClear,
         };
         use ::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, STGM_READ};
+        use ::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 
-        // Contexto oficial do WMALFXGFXAPO. Default, User e Volatile são
-        // subrepositórios deste contexto, não contextos independentes.
-        let context = GUID {
-            data1: 0xB13412EE,
-            data2: 0x07AF,
-            data3: 0x4C57,
-            data4: [0xB0, 0x8B, 0xE3, 0x27, 0xF8, 0xDB, 0x08, 0x5B],
-        };
+        // Cada GUID identifica um contexto de APO. Default, User e Volatile
+        // são subrepositórios independentes dentro de cada contexto.
+        // Os GUIDs adicionais vieram das chaves FxPropertyStore do endpoint.
+        let contexts = [
+            (
+                "WMALFXGFXAPO_Context",
+                GUID {
+                    data1: 0xB13412EE,
+                    data2: 0x07AF,
+                    data3: 0x4C57,
+                    data4: [0xB0, 0x8B, 0xE3, 0x27, 0xF8, 0xDB, 0x08, 0x5B],
+                },
+            ),
+            (
+                "FxPropertyStore {08E54AB7-FF00-4B50-92BB-63D6DC1EF8EA}",
+                GUID {
+                    data1: 0x08E54AB7,
+                    data2: 0xFF00,
+                    data3: 0x4B50,
+                    data4: [0x92, 0xBB, 0x63, 0xD6, 0xDC, 0x1E, 0xF8, 0xEA],
+                },
+            ),
+            (
+                "FxPropertyStore {45DA5C30-2837-4AC4-B1E2-50ACC3865974}",
+                GUID {
+                    data1: 0x45DA5C30,
+                    data2: 0x2837,
+                    data3: 0x4AC4,
+                    data4: [0xB1, 0xE2, 0x50, 0xAC, 0xC3, 0x86, 0x59, 0x74],
+                },
+            ),
+        ];
 
-        let activation = unsafe { InitPropVariantFromCLSID(&context) }
-            .map_err(|error| {
-                format!(
-                    "InitPropVariantFromCLSID(WMALFXGFXAPO_Context) falhou (HRESULT=0x{:08X}): {error}",
-                    error.code().0 as u32
-                )
-            })
-            .and_then(|mut activation_param| {
-                let activated = unsafe {
-                    device.Activate::<IAudioSystemEffectsPropertyStore>(
-                        CLSCTX_INPROC_SERVER,
-                        Some(&activation_param),
-                    )
-                };
-                let clear_result = unsafe { PropVariantClear(&mut activation_param) };
-                match activated {
-                    Err(error) => Err(format!(
-                        "IMMDevice::Activate(IAudioSystemEffectsPropertyStore, contexto {{B13412EE-07AF-4C57-B08B-E327F8DB085B}}) falhou (HRESULT=0x{:08X}): {error}; PropVariantClear={}",
-                        error.code().0 as u32,
-                        match clear_result {
-                            Ok(()) => "HRESULT=0x00000000".to_string(),
-                            Err(clear_error) => format!("HRESULT=0x{:08X}: {clear_error}", clear_error.code().0 as u32),
-                        }
-                    )),
-                    Ok(effects_store) => {
-                        if let Err(error) = clear_result {
-                            return Err(format!(
-                                "PropVariantClear do parâmetro de ativação falhou (HRESULT=0x{:08X}): {error}",
-                                error.code().0 as u32
-                            ));
-                        }
-                        Ok(effects_store)
-                    }
+        let mut diagnostics = Vec::new();
+        for (context_name, context) in contexts {
+            let activation = unsafe { InitPropVariantFromCLSID(&context) };
+            let mut activation_param = match activation {
+                Ok(value) => value,
+                Err(error) => {
+                    diagnostics.push(format!(
+                        "{context_name}: InitPropVariantFromCLSID falhou (HRESULT=0x{:08X}): {error}",
+                        error.code().0 as u32
+                    ));
+                    continue;
                 }
-            });
+            };
 
-        match activation {
-            Ok(effects_store) => {
-                // Primeiro experimento: Default é populado pelo INF do driver.
-                // A documentação não garante que esta PKEY esteja neste substore;
-                // por isso o resultado é registrado e User permanece como comparação.
-                let default_result = unsafe { effects_store.OpenDefaultPropertyStore(STGM_READ.0) };
-                match default_result {
-                    Ok(default_store) => {
-                        let mut result =
-                            audio_system_effects_disabled_from_store(Ok(&default_store), at);
-                        let default_diagnostic = result.note.clone().unwrap_or_else(|| {
-                            "DefaultPropertyStore aberto, sem diagnóstico adicional.".into()
+            let activated = unsafe {
+                device.Activate::<IAudioSystemEffectsPropertyStore>(
+                    CLSCTX_INPROC_SERVER,
+                    Some(&activation_param),
+                )
+            };
+            let clear_result = unsafe { PropVariantClear(&mut activation_param) };
+            let clear_diagnostic = match clear_result {
+                Ok(()) => "PropVariantClear HRESULT=0x00000000".to_string(),
+                Err(error) => format!(
+                    "PropVariantClear HRESULT=0x{:08X}: {error}",
+                    error.code().0 as u32
+                ),
+            };
+
+            let effects_store = match activated {
+                Ok(store) => store,
+                Err(error) => {
+                    diagnostics.push(format!(
+                        "{context_name}: IMMDevice::Activate falhou (HRESULT=0x{:08X}): {error}; {clear_diagnostic}",
+                        error.code().0 as u32
+                    ));
+                    continue;
+                }
+            };
+            diagnostics.push(format!(
+                "{context_name}: Activate HRESULT=0x00000000; {clear_diagnostic}"
+            ));
+
+            let mut inspect = |result: ::windows::core::Result<IPropertyStore>,
+                               substore_name: &str|
+             -> Option<Observed<bool>> {
+                match result {
+                    Ok(store) => {
+                        let mut value =
+                            audio_system_effects_disabled_from_store(Ok(&store), at);
+                        let detail = value.note.clone().unwrap_or_else(|| {
+                            "GetValue concluído sem diagnóstico adicional.".into()
                         });
-                        if result.state == InventoryValueState::Available {
-                            result.note = Some(format!(
-                                "Rota Windows 11: Activate HRESULT=0x00000000; OpenDefaultPropertyStore(STGM_READ) HRESULT=0x00000000; contexto={{B13412EE-07AF-4C57-B08B-E327F8DB085B}}. {default_diagnostic}"
+                        diagnostics.push(format!(
+                            "{context_name}/{substore_name}: abertura HRESULT=0x00000000; {detail}"
+                        ));
+                        if value.state == InventoryValueState::Available {
+                            value.note = Some(format!(
+                                "SysFx encontrado em {context_name}/{substore_name}. {}",
+                                diagnostics.join(" | ")
                             ));
-                            return result;
-                        }
-
-                        let user_result =
-                            unsafe { effects_store.OpenUserPropertyStore(STGM_READ.0) };
-                        match user_result {
-                            Ok(user_store) => {
-                                let mut user_value =
-                                    audio_system_effects_disabled_from_store(Ok(&user_store), at);
-                                let user_diagnostic =
-                                    user_value.note.clone().unwrap_or_else(|| {
-                                        "UserPropertyStore aberto, sem diagnóstico adicional."
-                                            .into()
-                                    });
-                                if user_value.state == InventoryValueState::Available {
-                                    user_value.note = Some(format!(
-                                        "Rota Windows 11: Activate HRESULT=0x00000000; OpenDefaultPropertyStore(STGM_READ) HRESULT=0x00000000; OpenUserPropertyStore(STGM_READ) HRESULT=0x00000000; contexto={{B13412EE-07AF-4C57-B08B-E327F8DB085B}}. Default: {default_diagnostic} User: {user_diagnostic}"
-                                    ));
-                                    return user_value;
-                                }
-                                let mut fallback = audio_system_effects_disabled_from_store(
-                                    legacy_property_store,
-                                    at,
-                                );
-                                fallback.note = Some(format!(
-                                    "Rota Windows 11 (contexto WM): Default: {default_diagnostic} User: {user_diagnostic}. Rota legada (IMMDevice::OpenPropertyStore): {}",
-                                    fallback.note.clone().unwrap_or_else(|| "sem diagnóstico adicional".into())
-                                ));
-                                fallback
-                            }
-                            Err(error) => {
-                                let user_error = format!(
-                                    "OpenUserPropertyStore(STGM_READ) falhou (HRESULT=0x{:08X}): {error}",
-                                    error.code().0 as u32
-                                );
-                                let mut fallback = audio_system_effects_disabled_from_store(
-                                    legacy_property_store,
-                                    at,
-                                );
-                                fallback.note = Some(format!(
-                                    "Rota Windows 11 (contexto WM): Default: {default_diagnostic} User: {user_error}. Rota legada (IMMDevice::OpenPropertyStore): {}",
-                                    fallback.note.clone().unwrap_or_else(|| "sem diagnóstico adicional".into())
-                                ));
-                                fallback
-                            }
+                            Some(value)
+                        } else {
+                            None
                         }
                     }
                     Err(error) => {
-                        let default_error = format!(
-                            "OpenDefaultPropertyStore(STGM_READ) falhou (HRESULT=0x{:08X}): {error}",
+                        diagnostics.push(format!(
+                            "{context_name}/{substore_name}: abertura falhou (HRESULT=0x{:08X}): {error}",
                             error.code().0 as u32
-                        );
-                        // Mesmo quando Default não existe, User é testado para
-                        // preservar a comparação já disponível na coleta 1197.
-                        match unsafe { effects_store.OpenUserPropertyStore(STGM_READ.0) } {
-                            Ok(user_store) => {
-                                let mut user_value =
-                                    audio_system_effects_disabled_from_store(Ok(&user_store), at);
-                                let user_diagnostic =
-                                    user_value.note.clone().unwrap_or_else(|| {
-                                        "UserPropertyStore aberto, sem diagnóstico adicional."
-                                            .into()
-                                    });
-                                if user_value.state == InventoryValueState::Available {
-                                    user_value.note = Some(format!(
-                                        "Rota Windows 11: Activate HRESULT=0x00000000; {default_error}; OpenUserPropertyStore(STGM_READ) HRESULT=0x00000000; contexto={{B13412EE-07AF-4C57-B08B-E327F8DB085B}}. User: {user_diagnostic}"
-                                    ));
-                                    return user_value;
-                                }
-                                let mut fallback = audio_system_effects_disabled_from_store(
-                                    legacy_property_store,
-                                    at,
-                                );
-                                fallback.note = Some(format!(
-                                    "Rota Windows 11 (contexto WM): {default_error}; User: {user_diagnostic}. Rota legada (IMMDevice::OpenPropertyStore): {}",
-                                    fallback.note.clone().unwrap_or_else(|| "sem diagnóstico adicional".into())
-                                ));
-                                fallback
-                            }
-                            Err(user_error) => {
-                                let user_error = format!(
-                                    "OpenUserPropertyStore(STGM_READ) falhou (HRESULT=0x{:08X}): {user_error}",
-                                    user_error.code().0 as u32
-                                );
-                                let mut fallback = audio_system_effects_disabled_from_store(
-                                    legacy_property_store,
-                                    at,
-                                );
-                                fallback.note = Some(format!(
-                                    "Rota Windows 11 (contexto WM): {default_error}; {user_error}. Rota legada (IMMDevice::OpenPropertyStore): {}",
-                                    fallback.note.clone().unwrap_or_else(|| "sem diagnóstico adicional".into())
-                                ));
-                                fallback
-                            }
-                        }
+                        ));
+                        None
                     }
                 }
+            };
+
+            if let Some(value) = inspect(
+                unsafe { effects_store.OpenDefaultPropertyStore(STGM_READ.0) },
+                "DefaultPropertyStore",
+            ) {
+                return value;
             }
-            Err(new_error) => {
-                let mut fallback =
-                    audio_system_effects_disabled_from_store(legacy_property_store, at);
-                fallback.note = Some(format!(
-                    "Rota Windows 11 (IAudioSystemEffectsPropertyStore): {new_error}. Rota legada (IMMDevice::OpenPropertyStore): {}",
-                    fallback.note.clone().unwrap_or_else(|| "sem diagnóstico adicional".into())
-                ));
-                fallback
+            if let Some(value) = inspect(
+                unsafe { effects_store.OpenUserPropertyStore(STGM_READ.0) },
+                "UserPropertyStore",
+            ) {
+                return value;
+            }
+            if let Some(value) = inspect(
+                unsafe { effects_store.OpenVolatilePropertyStore(STGM_READ.0) },
+                "VolatilePropertyStore",
+            ) {
+                return value;
             }
         }
+
+        let mut fallback = audio_system_effects_disabled_from_store(legacy_property_store, at);
+        let legacy_diagnostic = fallback
+            .note
+            .clone()
+            .unwrap_or_else(|| "rota legada sem diagnóstico adicional".into());
+        fallback.note = Some(format!(
+            "Nenhum dos três contextos FxPropertyStore testados expôs PKEY_AudioEndpoint_Disable_SysFx como VT_UI4=0/1. Diagnóstico das rotas: {}. Rota legada IMMDevice::OpenPropertyStore: {legacy_diagnostic}",
+            diagnostics.join(" | ")
+        ));
+        fallback
     }
 
     fn audio_apo_property_label(pid: u32) -> Option<(&'static str, &'static str)> {
@@ -1497,8 +1466,7 @@ mod windows {
     struct SmbiosStructure {
         structure_type: u8,
         offset: usize,
-        formatted_length: usize,
-        strings_start: usize,
+        formatted_length: usize,        strings_start: usize,
         strings_end: usize,
     }
 
@@ -1997,8 +1965,7 @@ mod windows {
             }
             .map_err(|error| format!("ExecQuery(Win32_Tpm): {error}"))?;
 
-            let mut objects = [None];
-            let mut returned = 0;
+            let mut objects = [None];            let mut returned = 0;
             unsafe {
                 let status = enumerator.Next(WBEM_INFINITE, &mut objects, &mut returned);
                 if status.is_err() {
@@ -2497,8 +2464,7 @@ mod windows {
 
     #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
     fn cpuid_cpu_cache_sizes(_logical_processors: Option<u32>) -> CpuCacheSizes {
-        CpuCacheSizes::default()
-    }
+        CpuCacheSizes::default()    }
 
     pub(super) fn collect_cpu_category() -> Result<CategoryCollection<CpuCategory>, String> {
         let started = Instant::now();
@@ -2997,8 +2963,7 @@ mod windows {
         }
 
         let result = (|| -> Result<Vec<GpuAdapterInfo>, String> {
-            let locator: IWbemLocator =
-                unsafe { CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER) }
+            let locator: IWbemLocator =                unsafe { CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER) }
                     .map_err(|error| format!("CoCreateInstance(WbemLocator): {error}"))?;
             let namespace = BSTR::from("ROOT\\CIMV2");
             let empty = BSTR::new();
@@ -3597,8 +3562,7 @@ mod windows {
 
     fn enumerate_display_devices(device: Option<&str>, index: u32) -> Option<DisplayDeviceW> {
         let mut result: DisplayDeviceW = unsafe { std::mem::zeroed() };
-        result.cb = std::mem::size_of::<DisplayDeviceW>() as u32;
-        let device = device.map(wide);
+        result.cb = std::mem::size_of::<DisplayDeviceW>() as u32;        let device = device.map(wide);
         let pointer = device.as_ref().map_or(ptr::null(), |value| value.as_ptr());
         (unsafe { EnumDisplayDevicesW(pointer, index, &mut result, 0) } != 0).then_some(result)
     }
@@ -4498,7 +4462,6 @@ mod windows {
                 InventoryValueState::Unavailable
             );
         }
-
         #[test]
         fn smbios_memory_module_keeps_cas_and_xmp_unavailable() {
             let mut record = vec![0u8; 0x2a];
