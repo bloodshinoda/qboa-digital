@@ -840,9 +840,15 @@ mod windows {
         }
     }
 
-    fn audio_sysfx_registry_diagnostic(endpoint_id: Option<&str>, flow_name: &str, store_name: &str) -> String {
+    fn audio_sysfx_registry_diagnostic(
+        endpoint_id: Option<&str>,
+        flow_name: &str,
+        store_name: &str,
+    ) -> String {
         let Some(endpoint_id) = endpoint_id else {
-            return format!("Registro {store_name}: ID do endpoint indisponível; consulta não executada.");
+            return format!(
+                "Registro {store_name}: ID do endpoint indisponível; consulta não executada."
+            );
         };
         let Some(guid) = audio_endpoint_registry_guid(endpoint_id) else {
             return format!("Registro {store_name}: não foi possível extrair o GUID do endpoint.");
@@ -1171,8 +1177,10 @@ mod windows {
             .note
             .clone()
             .unwrap_or_else(|| "rota legada sem diagnóstico adicional".into());
-        let properties_diagnostic = audio_sysfx_registry_diagnostic(endpoint_id, flow_name, "Properties");
-        let fx_properties_diagnostic = audio_sysfx_registry_diagnostic(endpoint_id, flow_name, "FxProperties");
+        let properties_diagnostic =
+            audio_sysfx_registry_diagnostic(endpoint_id, flow_name, "Properties");
+        let fx_properties_diagnostic =
+            audio_sysfx_registry_diagnostic(endpoint_id, flow_name, "FxProperties");
         let registry_diagnostic = format!("{properties_diagnostic} {fx_properties_diagnostic}");
         fallback.note = Some(format!(
             "Nenhum dos três contextos FxPropertyStore testados expôs PKEY_AudioEndpoint_Disable_SysFx como VT_UI4=0/1. Diagnóstico das rotas APO: {}. Rota oficial IMMDevice::OpenPropertyStore: {legacy_diagnostic}. Comparação read-only do Registro Properties: {registry_diagnostic}",
