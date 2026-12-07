@@ -1026,6 +1026,151 @@ mod windows {
         )
     }
 
+    fn audio_system_effects_apo_instance_diagnostic() -> String {
+        use ::windows::core::{GUID, IUnknown};
+        use ::windows::Win32::Foundation::PROPERTYKEY;
+        use ::windows::Win32::System::Com::StructuredStorage::{
+            PropVariantClear, PropVariantToUInt32,
+        };
+        use ::windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+        use ::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+
+        // A Microsoft document describes a second diagnostic route: instantiate
+        // the Windows APO and query its IPropertyStore directly. This probe does
+        // not call Initialize, LockForProcess, or any setter; it only activates
+        // the COM class, queries IPropertyStore, and reads the master SysFx key.
+        let key = PROPERTYKEY {
+            fmtid: GUID {
+                data1: 0x1DA5D803,
+                data2: 0xD492,
+                data3: 0x4EDD,
+                data4: [0x8C, 0x23, 0xE0, 0xC0, 0xFF, 0xEE, 0x7F, 0x0E],
+            },
+            pid: 5,
+        };
+        let targets = [
+            (
+                "WM LFX APO",
+                GUID {
+                    data1: 0xC9453E73,
+                    data2: 0x8C5C,
+                    data3: 0x4463,
+                    data4: [0x99, 0x84, 0xAF, 0x8B, 0xAB, 0x2F, 0x54, 0x47],
+                },
+            ),
+            (
+                "WM GFX APO",
+                GUID {
+                    data1: 0x13AB3EBD,
+                    data2: 0x137E,
+                    data3: 0x4903,
+                    data4: [0x9D, 0x89, 0x60, 0xBE, 0x82, 0x77, 0xFD, 0x17],
+                },
+            ),
+        ];
+
+        let mut diagnostics = Vec::new();
+        for (name, clsid) in targets {
+            let activation: ::windows::core::Result<IUnknown> =
+                unsafe { CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER) };
+            let object = match activation {
+                Ok(object) => {
+                    diagnostics.push(format!(
+                        "{name}: CoCreateInstance HRESULT=0x00000000"
+                    ));
+                    object
+                }
+                Err(error) => {
+                    diagnostics.push(format!(
+                        "{name}: CoCreateInstance HRESULT=0x{:08X}: {error}",
+                        error.code().0 as u32
+                    ));
+                    continue;
+                }
+            };
+
+            let store: IPropertyStore = match object.cast() {
+                Ok(store) => {
+                    diagnostics.push(format!(
+                        "{name}: QueryInterface(IPropertyStore) HRESULT=0x00000000"
+                    ));
+                    store
+                }
+                Err(error) => {
+                    diagnostics.push(format!(
+                        "{name}: QueryInterface(IPropertyStore) HRESULT=0x{:08X}: {error}",
+                        error.code().0 as u32
+                    ));
+                    continue;
+                }
+            };
+
+            let enumeration = audio_property_key_diagnostic(&store, &key);
+            let mut value = match unsafe { store.GetValue(&key) } {
+                Ok(value) => value,
+                Err(error) => {
+                    diagnostics.push(format!(
+                        "{name}: IPropertyStore::GetValue(PKEY_AudioEndpoint_Disable_SysFx) HRESULT=0x{:08X}: {error}; enumeração: {enumeration}",
+                        error.code().0 as u32
+                    ));
+                    continue;
+                }
+            };
+
+            let vartype = value.vt().0;
+            if vartype != 19 {
+                let clear = match unsafe { PropVariantClear(&mut value) } {
+                    Ok(()) => "PropVariantClear HRESULT=0x00000000".to_string(),
+                    Err(error) => format!(
+                        "PropVariantClear HRESULT=0x{:08X}: {error}",
+                        error.code().0 as u32
+                    ),
+                };
+                diagnostics.push(format!(
+                    "{name}: GetValue HRESULT=0x00000000; VT=0x{vartype:04X}, esperado VT_UI4 (0x0013); {clear}; enumeração: {enumeration}"
+                ));
+                continue;
+            }
+
+            let raw = unsafe { PropVariantToUInt32(&value) };
+            let clear = unsafe { PropVariantClear(&mut value) };
+            match (raw, clear) {
+                (Ok(raw), Ok(())) => {
+                    let meaning = match raw {
+                        0 => "efeitos habilitados",
+                        1 => "efeitos desabilitados",
+                        _ => "valor fora do domínio documentado (0/1)",
+                    };
+                    diagnostics.push(format!(
+                        "{name}: GetValue HRESULT=0x00000000; VT_UI4={raw} ({meaning}); PropVariantClear HRESULT=0x00000000; enumeração: {enumeration}"
+                    ));
+                }
+                (Err(error), clear_result) => {
+                    let clear_detail = match clear_result {
+                        Ok(()) => "PropVariantClear HRESULT=0x00000000".to_string(),
+                        Err(clear_error) => format!(
+                            "PropVariantClear HRESULT=0x{:08X}: {clear_error}",
+                            clear_error.code().0 as u32
+                        ),
+                    };
+                    diagnostics.push(format!(
+                        "{name}: PropVariantToUInt32 HRESULT=0x{:08X}: {error}; {clear_detail}; enumeração: {enumeration}",
+                        error.code().0 as u32
+                    ));
+                }
+                (Ok(raw), Err(error)) => diagnostics.push(format!(
+                    "{name}: VT_UI4={raw}; PropVariantClear HRESULT=0x{:08X}: {error}; enumeração: {enumeration}",
+                    error.code().0 as u32
+                )),
+            }
+        }
+
+        format!(
+            "Consulta read-only direta às instâncias COM dos APOs Windows (sem Initialize/LockForProcess): {}",
+            diagnostics.join(" | ")
+        )
+    }
+
     fn audio_system_effects_disabled_observed(
         device: &::windows::Win32::Media::Audio::IMMDevice,
         endpoint_id: Option<&str>,
@@ -1182,8 +1327,9 @@ mod windows {
         let fx_properties_diagnostic =
             audio_sysfx_registry_diagnostic(endpoint_id, flow_name, "FxProperties");
         let registry_diagnostic = format!("{properties_diagnostic} {fx_properties_diagnostic}");
+        let apo_instance_diagnostic = audio_system_effects_apo_instance_diagnostic();
         fallback.note = Some(format!(
-            "Nenhum dos três contextos FxPropertyStore testados expôs PKEY_AudioEndpoint_Disable_SysFx como VT_UI4=0/1. Diagnóstico das rotas APO: {}. Rota oficial IMMDevice::OpenPropertyStore: {legacy_diagnostic}. Comparação read-only do Registro Properties: {registry_diagnostic}",
+            "Nenhum dos três contextos FxPropertyStore testados expôs PKEY_AudioEndpoint_Disable_SysFx como VT_UI4=0/1. Diagnóstico das rotas APO: {}. Rota oficial IMMDevice::OpenPropertyStore: {legacy_diagnostic}. Comparação read-only do Registro Properties/FxProperties: {registry_diagnostic}. {apo_instance_diagnostic}",
             diagnostics.join(" | ")
         ));
         fallback
