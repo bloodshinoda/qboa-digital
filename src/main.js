@@ -3586,8 +3586,12 @@ function renderAudioInventory(peripheralsSnapshot, enhancementsSnapshot) {
   const outputs = devices.filter((device) => audioObservedValue(device.device_role, "").toLowerCase() === "output");
   const inputs = devices.filter((device) => audioObservedValue(device.device_role, "").toLowerCase() === "input");
   const activeCount = devices.filter((device) => audioObservedValue(device.state, "").toLowerCase() === "active").length;
+  const missingDriverCount = devices.filter((device) => audioObservedValue(device.driver_status, "").toLowerCase() === "missing").length;
+  const problemDriverCount = devices.filter((device) => ["error", "disabled"].includes(audioObservedValue(device.driver_status, "").toLowerCase())).length;
   const defaultCount = devices.filter((device) => audioObservedValue(device.is_default, "") === "Sim").length;
-  summary.textContent = devices.length + " endpoints · " + activeCount + " ativos · " + outputs.length + " saídas · " + inputs.length + " entradas";
+  summary.textContent = devices.length + " endpoints · " + activeCount + " ativos · " + outputs.length + " saídas · " + inputs.length + " entradas"
+    + (missingDriverCount ? " · " + missingDriverCount + " sem driver" : "")
+    + (problemDriverCount ? " · " + problemDriverCount + " com problema" : "");
   note.textContent = "Leitura somente de consulta. APO associado indica configuração declarada pelo driver, não confirma que o efeito esteja processando o áudio neste instante.";
 
   const groups = [
@@ -3617,6 +3621,19 @@ function renderAudioInventory(peripheralsSnapshot, enhancementsSnapshot) {
       state.className = "audio-state-badge" + (stateValue === "active" ? " active" : "");
       state.textContent = audioStateLabel(stateValue);
       badges.appendChild(state);
+      const driverStatus = audioObservedValue(device.driver_status, "").toLowerCase();
+      const driverLabels = {
+        started: "Driver instalado",
+        missing: "Driver ausente",
+        disabled: "Dispositivo desabilitado",
+        error: "Erro no dispositivo"
+      };
+      if (driverLabels[driverStatus]) {
+        const driverBadge = document.createElement("span");
+        driverBadge.className = "audio-driver-badge " + driverStatus;
+        driverBadge.textContent = driverLabels[driverStatus];
+        badges.appendChild(driverBadge);
+      }
       if (audioObservedValue(device.is_default, "") === "Sim") {
         const defaultBadge = document.createElement("span");
         defaultBadge.className = "audio-default-badge";
@@ -3682,6 +3699,8 @@ function renderAudioInventory(peripheralsSnapshot, enhancementsSnapshot) {
       [
         ["Endpoint ID", endpointId || "Não informado"],
         ["PnP Instance ID", audioObservedValue(device.pnp_device_id)],
+        ["Estado do driver", driverLabels[driverStatus] || "Não determinado"],
+        ["Código de problema do Gerenciador de Dispositivos", audioObservedValue(device.driver_problem_code)],
         ["Efeitos globais desativados", enhancement ? audioObservedValue(enhancement.system_effects_disabled) : "Não consultado"]
       ].forEach(([label, value]) => {
         const line = document.createElement("p");
