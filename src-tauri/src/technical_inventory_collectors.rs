@@ -831,10 +831,10 @@ mod windows {
     ) -> Observed<bool> {
         use ::windows::core::GUID;
         use ::windows::Win32::Media::Audio::IAudioSystemEffectsPropertyStore;
-        use ::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, STGM_READ};
         use ::windows::Win32::System::Com::StructuredStorage::{
             InitPropVariantFromCLSID, PropVariantClear,
         };
+        use ::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, STGM_READ};
 
         // Contexto oficial do WMALFXGFXAPO, declarado pelo driver Microsoft.
         // O endpoint pode expor esse contexto na árvore FxPropertyStore, separado
