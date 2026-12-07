@@ -3316,6 +3316,148 @@ mod windows {
         Ok(collection)
     }
 
+    fn gpu_adapter_kind_from_d3dkmt_flags(flags: u32) -> GpuAdapterKind {
+        if flags & ((1 << 2) | (1 << 6) | (1 << 7)) != 0 {
+            GpuAdapterKind::Virtual
+        } else if flags & (1 << 5) != 0 {
+            GpuAdapterKind::Integrated
+        } else if flags & (1 << 4) != 0 {
+            GpuAdapterKind::Dedicated
+        } else {
+            GpuAdapterKind::Unknown
+        }
+    }
+
+    fn classify_gpu_adapter(pnp_device_id: &str) -> Result<GpuAdapterKind, String> {
+        use std::ffi::c_void;
+
+        #[repr(C)]
+        struct DisplayDeviceW {
+            cb: u32,
+            device_name: [u16; 32],
+            device_string: [u16; 128],
+            state_flags: u32,
+            device_id: [u16; 128],
+            device_key: [u16; 128],
+        }
+
+        #[repr(C)]
+        #[derive(Clone, Copy, Default)]
+        struct Luid {
+            low_part: u32,
+            high_part: i32,
+        }
+
+        #[repr(C)]
+        struct OpenAdapterFromGdiDisplayName {
+            device_name: [u16; 32],
+            adapter: u32,
+            adapter_luid: Luid,
+            vid_pn_source_id: u32,
+        }
+
+        #[repr(C)]
+        struct QueryAdapterInfo {
+            adapter: u32,
+            query_type: i32,
+            private_data: *mut c_void,
+            private_data_size: u32,
+        }
+
+        #[repr(C)]
+        struct CloseAdapter {
+            adapter: u32,
+        }
+
+        #[link(name = "user32")]
+        extern "system" {
+            fn EnumDisplayDevicesW(
+                device: *const u16,
+                device_number: u32,
+                display_device: *mut DisplayDeviceW,
+                flags: u32,
+            ) -> i32;
+        }
+
+        #[link(name = "gdi32")]
+        extern "system" {
+            #[link_name = "D3DKMTOpenAdapterFromGdiDisplayName"]
+            fn open_adapter_from_gdi_display_name(
+                data: *mut OpenAdapterFromGdiDisplayName,
+            ) -> i32;
+            #[link_name = "D3DKMTQueryAdapterInfo"]
+            fn query_adapter_info(data: *const QueryAdapterInfo) -> i32;
+            #[link_name = "D3DKMTCloseAdapter"]
+            fn close_adapter(data: *const CloseAdapter) -> i32;
+        }
+
+        fn wide_to_string(value: &[u16]) -> String {
+            let end = value.iter().position(|unit| *unit == 0).unwrap_or(value.len());
+            String::from_utf16_lossy(&value[..end])
+        }
+
+        let normalized_pnp = normalize_pnp_device_id(pnp_device_id);
+        if ["ROOT\\", "SWD\\", "VMBUS\\"]
+            .iter()
+            .any(|prefix| normalized_pnp.starts_with(prefix))
+        {
+            return Ok(GpuAdapterKind::Virtual);
+        }
+
+        for index in 0..128 {
+            let mut display = unsafe { std::mem::zeroed::<DisplayDeviceW>() };
+            display.cb = std::mem::size_of::<DisplayDeviceW>() as u32;
+            let found = unsafe {
+                EnumDisplayDevicesW(std::ptr::null(), index, &mut display, 0)
+            };
+            if found == 0 {
+                break;
+            }
+
+            if !wide_to_string(&display.device_id).eq_ignore_ascii_case(&normalized_pnp) {
+                continue;
+            }
+
+            let mut open = OpenAdapterFromGdiDisplayName {
+                device_name: display.device_name,
+                adapter: 0,
+                adapter_luid: Luid::default(),
+                vid_pn_source_id: 0,
+            };
+            let open_status = unsafe { open_adapter_from_gdi_display_name(&mut open) };
+            if open_status != 0 {
+                return Err(format!(
+                    "D3DKMTOpenAdapterFromGdiDisplayName falhou: NTSTATUS 0x{:08X}",
+                    open_status as u32
+                ));
+            }
+
+            let mut flags = 0u32;
+            let query = QueryAdapterInfo {
+                adapter: open.adapter,
+                query_type: 15, // KMTQAITYPE_ADAPTERTYPE
+                private_data: (&mut flags as *mut u32).cast(),
+                private_data_size: std::mem::size_of::<u32>() as u32,
+            };
+            let query_status = unsafe { query_adapter_info(&query) };
+            let close = CloseAdapter {
+                adapter: open.adapter,
+            };
+            let _ = unsafe { close_adapter(&close) };
+
+            if query_status != 0 {
+                return Err(format!(
+                    "D3DKMTQueryAdapterInfo(KMTQAITYPE_ADAPTERTYPE) falhou: NTSTATUS 0x{:08X}",
+                    query_status as u32
+                ));
+            }
+
+            return Ok(gpu_adapter_kind_from_d3dkmt_flags(flags));
+        }
+
+        Err("Não foi possível correlacionar o PNPDeviceID com um adaptador de vídeo enumerado pelo Windows.".into())
+    }
+
     pub(super) fn collect_gpu_category() -> Result<CategoryCollection<GpuCategory>, String> {
         use ::windows::core::{w, BSTR, PCWSTR};
         use ::windows::Win32::System::Com::{
@@ -3538,6 +3680,30 @@ mod windows {
                         )
                     });
 
+                let adapter_kind = pnp
+                    .as_deref()
+                    .map(classify_gpu_adapter)
+                    .transpose()
+                    .map(|kind| {
+                        kind.map(|value| {
+                            observed(
+                                value,
+                                "Win32 D3DKMT",
+                                "D3DKMT_ADAPTERTYPE",
+                                &started_at,
+                            )
+                        })
+                    })
+                    .unwrap_or_else(|error| {
+                        Some(unavailable(&started_at, &error))
+                    })
+                    .unwrap_or_else(|| {
+                        unavailable(
+                            &started_at,
+                            "Não há PNPDeviceID para classificar o adaptador.",
+                        )
+                    });
+
                 adapters.push(GpuAdapterInfo {
                     name,
                     vendor,
@@ -3545,10 +3711,7 @@ mod windows {
                     pnp_device_id,
                     driver_status,
                     driver_problem_code,
-                    adapter_kind: unavailable(
-                        &started_at,
-                        "Classificação integrada/dedicada/virtual ficará para uma etapa posterior.",
-                    ),
+                    adapter_kind,
                     driver_provider,
                     driver_version,
                     driver_date,
@@ -4904,7 +5067,27 @@ mod windows {
         use super::*;
 
         #[test]
-        fn extracts_pci_device_id_when_vendor_and_device_share_segment() {
+        #[test]
+    fn classifies_gpu_adapter_from_d3dkmt_type_flags() {
+        assert_eq!(
+            gpu_adapter_kind_from_d3dkmt_flags(1 << 2),
+            GpuAdapterKind::Virtual
+        );
+        assert_eq!(
+            gpu_adapter_kind_from_d3dkmt_flags(1 << 5),
+            GpuAdapterKind::Integrated
+        );
+        assert_eq!(
+            gpu_adapter_kind_from_d3dkmt_flags(1 << 4),
+            GpuAdapterKind::Dedicated
+        );
+        assert_eq!(
+            gpu_adapter_kind_from_d3dkmt_flags(0),
+            GpuAdapterKind::Unknown
+        );
+    }
+
+    fn extracts_pci_device_id_when_vendor_and_device_share_segment() {
             assert_eq!(
                 pci_device_id(r"PCI\VEN_1002&DEV_1638&SUBSYS_16361002&REV_C9\4&12C9051D&0&0041"),
                 Some("1638".to_string())
