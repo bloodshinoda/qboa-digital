@@ -840,13 +840,12 @@ mod windows {
         }
     }
 
-    fn audio_sysfx_registry_diagnostic(endpoint_id: Option<&str>, flow_name: &str) -> String {
+    fn audio_sysfx_registry_diagnostic(endpoint_id: Option<&str>, flow_name: &str, store_name: &str) -> String {
         let Some(endpoint_id) = endpoint_id else {
-            return "Registro Properties: ID do endpoint indisponível; consulta não executada."
-                .into();
+            return format!("Registro {store_name}: ID do endpoint indisponível; consulta não executada.");
         };
         let Some(guid) = audio_endpoint_registry_guid(endpoint_id) else {
-            return "Registro Properties: não foi possível extrair o GUID do endpoint.".into();
+            return format!("Registro {store_name}: não foi possível extrair o GUID do endpoint.");
         };
 
         const KEY_QUERY_VALUE: u32 = 0x0001;
@@ -856,7 +855,7 @@ mod windows {
         const ERROR_FILE_NOT_FOUND: i32 = 2;
 
         let registry_path = format!(
-            "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\{flow_name}\\{{{guid}}}\\Properties"
+            "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\{flow_name}\\{{{guid}}}\\{store_name}"
         );
         let path = format!("HKLM\\{registry_path}");
         let sub_key = wide(&registry_path);
@@ -872,7 +871,7 @@ mod windows {
         };
         if open_status != ERROR_SUCCESS {
             return format!(
-                "Registro Properties: RegOpenKeyExW status=0x{:08X}; chave={path}; consulta de valor e enumeração não executadas.",
+                "Registro {store_name}: RegOpenKeyExW status=0x{:08X}; chave={path}; consulta de valor e enumeração não executadas.",
                 open_status as u32
             );
         }
@@ -920,7 +919,8 @@ mod windows {
                 if actual_type == 4 && actual_size == 4 && data.len() == 4 {
                     let value = u32::from_le_bytes(data[..4].try_into().unwrap_or_default());
                     format!(
-                        "RegQueryValueExW status=0x00000000; REG_DWORD=0x{value:08X} ({value}); bytes_lidos={actual_size}; dados={raw}"
+                        "RegQueryValueExW status=0x00000000; REG_DWORD=0x{value:08X} ({value}); interpretação={}; bytes_lidos={actual_size}; dados={raw}",
+                        match value { 0 => "efeitos habilitados", 1 => "efeitos desabilitados", _ => "valor fora do domínio documentado (0/1)" }
                     )
                 } else {
                     format!(
@@ -1015,7 +1015,7 @@ mod windows {
         let close_status = unsafe { RegCloseKey(key) };
 
         format!(
-            "Registro Properties: RegOpenKeyExW status=0x00000000; chave={path}; {value_diagnostic}; enumeração: {enum_summary}; alvo_encontrado_na_enumeração={target_present}; nomes=[{enumeration}]; RegCloseKey status=0x{:08X}.",
+            "Registro {store_name}: RegOpenKeyExW status=0x00000000; chave={path}; {value_diagnostic}; enumeração: {enum_summary}; alvo_encontrado_na_enumeração={target_present}; nomes=[{enumeration}]; RegCloseKey status=0x{:08X}.",
             close_status as u32
         )
     }
@@ -1171,7 +1171,9 @@ mod windows {
             .note
             .clone()
             .unwrap_or_else(|| "rota legada sem diagnóstico adicional".into());
-        let registry_diagnostic = audio_sysfx_registry_diagnostic(endpoint_id, flow_name);
+        let properties_diagnostic = audio_sysfx_registry_diagnostic(endpoint_id, flow_name, "Properties");
+        let fx_properties_diagnostic = audio_sysfx_registry_diagnostic(endpoint_id, flow_name, "FxProperties");
+        let registry_diagnostic = format!("{properties_diagnostic} {fx_properties_diagnostic}");
         fallback.note = Some(format!(
             "Nenhum dos três contextos FxPropertyStore testados expôs PKEY_AudioEndpoint_Disable_SysFx como VT_UI4=0/1. Diagnóstico das rotas APO: {}. Rota oficial IMMDevice::OpenPropertyStore: {legacy_diagnostic}. Comparação read-only do Registro Properties: {registry_diagnostic}",
             diagnostics.join(" | ")
