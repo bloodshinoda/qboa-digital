@@ -829,12 +829,12 @@ mod windows {
         >,
         at: &str,
     ) -> Observed<bool> {
+        use ::windows::core::GUID;
         use ::windows::Win32::Media::Audio::IAudioSystemEffectsPropertyStore;
         use ::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, STGM_READ};
         use ::windows::Win32::System::Com::StructuredStorage::{
             InitPropVariantFromCLSID, PropVariantClear,
         };
-        use ::windows::core::GUID;
 
         // Contexto oficial do WMALFXGFXAPO, declarado pelo driver Microsoft.
         // O endpoint pode expor esse contexto na árvore FxPropertyStore, separado
@@ -910,7 +910,8 @@ mod windows {
                 fallback
             }
             Err(new_error) => {
-                let mut fallback = audio_system_effects_disabled_from_store(legacy_property_store, at);
+                let mut fallback =
+                    audio_system_effects_disabled_from_store(legacy_property_store, at);
                 fallback.note = Some(format!(
                     "Rota Windows 11 (IAudioSystemEffectsPropertyStore/User): {new_error}. Rota legada (IMMDevice::OpenPropertyStore): {}",
                     fallback.note.clone().unwrap_or_else(|| "sem diagnóstico adicional".into())
