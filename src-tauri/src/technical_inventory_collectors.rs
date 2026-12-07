@@ -850,7 +850,6 @@ mod windows {
         };
 
         const KEY_QUERY_VALUE: u32 = 0x0001;
-        const KEY_ENUMERATE_SUB_KEYS: u32 = 0x0008;
         const ERROR_SUCCESS: i32 = 0;
         const ERROR_NO_MORE_ITEMS: i32 = 259;
         const ERROR_MORE_DATA: i32 = 234;
@@ -867,7 +866,7 @@ mod windows {
                 HKEY_LOCAL_MACHINE,
                 sub_key.as_ptr(),
                 0,
-                KEY_QUERY_VALUE | KEY_ENUMERATE_SUB_KEYS,
+                KEY_QUERY_VALUE,
                 &mut key,
             )
         };
@@ -948,6 +947,7 @@ mod windows {
 
         let mut names = Vec::new();
         let mut enum_status = ERROR_SUCCESS;
+        let mut enum_limit_reached = true;
         for index in 0..512u32 {
             let mut name_buffer = [0u16; 512];
             let mut name_length = name_buffer.len() as u32;
@@ -966,6 +966,7 @@ mod windows {
                 )
             };
             if enum_status == ERROR_NO_MORE_ITEMS {
+                enum_limit_reached = false;
                 break;
             }
             if enum_status == ERROR_MORE_DATA {
@@ -992,7 +993,12 @@ mod windows {
         } else {
             names.join(" | ")
         };
-        let enum_summary = if enum_status == ERROR_NO_MORE_ITEMS {
+        let enum_summary = if enum_limit_reached && enum_status == ERROR_SUCCESS {
+            format!(
+                "RegEnumValueW atingiu o limite de 512 nomes; valores_enumerados={}",
+                names.len()
+            )
+        } else if enum_status == ERROR_NO_MORE_ITEMS {
             format!(
                 "RegEnumValueW terminou com ERROR_NO_MORE_ITEMS; valores_enumerados={}",
                 names.len()
