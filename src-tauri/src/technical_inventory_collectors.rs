@@ -643,8 +643,9 @@ mod windows {
         let mut target_found = false;
         let limit = count.min(512);
         for index in 0..limit {
-            match unsafe { store.GetAt(index) } {
-                Ok(key) => {
+            let mut key = ::windows::Win32::Foundation::PROPERTYKEY::default();
+            match unsafe { store.GetAt(index, &mut key) } {
+                Ok(()) => {
                     let guid = format!(
                         "{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}",
                         key.fmtid.data1,
