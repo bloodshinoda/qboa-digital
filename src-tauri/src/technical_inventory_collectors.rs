@@ -933,8 +933,10 @@ mod windows {
                                     "OpenUserPropertyStore(STGM_READ) falhou (HRESULT=0x{:08X}): {error}",
                                     error.code().0 as u32
                                 );
-                                let mut fallback =
-                                    audio_system_effects_disabled_from_store(legacy_property_store, at);
+                                let mut fallback = audio_system_effects_disabled_from_store(
+                                    legacy_property_store,
+                                    at,
+                                );
                                 fallback.note = Some(format!(
                                     "Rota Windows 11 (contexto WM): Default: {default_diagnostic} User: {user_error}. Rota legada (IMMDevice::OpenPropertyStore): {}",
                                     fallback.note.clone().unwrap_or_else(|| "sem diagnóstico adicional".into())
@@ -954,17 +956,21 @@ mod windows {
                             Ok(user_store) => {
                                 let mut user_value =
                                     audio_system_effects_disabled_from_store(Ok(&user_store), at);
-                                let user_diagnostic = user_value.note.clone().unwrap_or_else(|| {
-                                    "UserPropertyStore aberto, sem diagnóstico adicional.".into()
-                                });
+                                let user_diagnostic =
+                                    user_value.note.clone().unwrap_or_else(|| {
+                                        "UserPropertyStore aberto, sem diagnóstico adicional."
+                                            .into()
+                                    });
                                 if user_value.state == InventoryValueState::Available {
                                     user_value.note = Some(format!(
                                         "Rota Windows 11: Activate HRESULT=0x00000000; {default_error}; OpenUserPropertyStore(STGM_READ) HRESULT=0x00000000; contexto={{B13412EE-07AF-4C57-B08B-E327F8DB085B}}. User: {user_diagnostic}"
                                     ));
                                     return user_value;
                                 }
-                                let mut fallback =
-                                    audio_system_effects_disabled_from_store(legacy_property_store, at);
+                                let mut fallback = audio_system_effects_disabled_from_store(
+                                    legacy_property_store,
+                                    at,
+                                );
                                 fallback.note = Some(format!(
                                     "Rota Windows 11 (contexto WM): {default_error}; User: {user_diagnostic}. Rota legada (IMMDevice::OpenPropertyStore): {}",
                                     fallback.note.clone().unwrap_or_else(|| "sem diagnóstico adicional".into())
@@ -976,8 +982,10 @@ mod windows {
                                     "OpenUserPropertyStore(STGM_READ) falhou (HRESULT=0x{:08X}): {user_error}",
                                     user_error.code().0 as u32
                                 );
-                                let mut fallback =
-                                    audio_system_effects_disabled_from_store(legacy_property_store, at);
+                                let mut fallback = audio_system_effects_disabled_from_store(
+                                    legacy_property_store,
+                                    at,
+                                );
                                 fallback.note = Some(format!(
                                     "Rota Windows 11 (contexto WM): {default_error}; {user_error}. Rota legada (IMMDevice::OpenPropertyStore): {}",
                                     fallback.note.clone().unwrap_or_else(|| "sem diagnóstico adicional".into())
