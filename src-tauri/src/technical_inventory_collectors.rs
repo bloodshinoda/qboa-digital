@@ -624,13 +624,113 @@ mod windows {
         valid.then(|| guid.to_string())
     }
 
-    fn audio_endpoint_system_effects_disabled(endpoint_id: &str, flow: &str) -> Option<u32> {
-        let guid = audio_endpoint_registry_guid(endpoint_id)?;
-        let path = format!(
-            "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\{flow}\\{{{guid}}}\\Properties"
-        );
+    fn audio_system_effects_disabled_observed(
+        property_store: Result<
+            &::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore,
+            &::windows::core::Error,
+        >,
+        at: &str,
+    ) -> Observed<bool> {
+        use ::windows::Win32::Foundation::{GUID, PROPERTYKEY};
+        use ::windows::System::Com::StructuredStorage::PROPVARIANT;
+        use ::windows::Win32::System::Com::StructuredStorage::{
+            PropVariantClear, PropVariantToUInt32,
+        };
+
         // PKEY_AudioEndpoint_Disable_SysFx = {1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E}, PID 5.
-        read_registry_dword(&path, "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5")
+        let key = PROPERTYKEY {
+            fmtid: GUID {
+                data1: 0x1DA5D803,
+                data2: 0xD492,
+                data3: 0x4EDD,
+                data4: [0x8C, 0x23, 0xE0, 0xC0, 0xFF, 0xEE, 0x7F, 0x0E],
+            },
+            pid: 5,
+        };
+
+        let store = match property_store {
+            Ok(store) => store,
+            Err(error) => {
+                let hresult = error.code().0 as u32;
+                return unavailable(
+                    at,
+                    &format!(
+                        "IMMDevice::OpenPropertyStore(STGM_READ) falhou (HRESULT 0x{hresult:08X}): {error}"
+                    ),
+                );
+            }
+        };
+
+        let mut value: PROPVARIANT = match unsafe { store.GetValue(&key) } {
+            Ok(value) => value,
+            Err(error) => {
+                let hresult = error.code().0 as u32;
+                return unavailable(
+                    at,
+                    &format!(
+                        "IPropertyStore::GetValue(PKEY_AudioEndpoint_Disable_SysFx) falhou (HRESULT 0x{hresult:08X}): {error}"
+                    ),
+                );
+            }
+        };
+
+        let vartype = value.vt().0;
+        if vartype != 19 {
+            unsafe {
+                let _ = PropVariantClear(&mut value);
+            }
+            return unavailable(
+                at,
+                &format!(
+                    "IPropertyStore::GetValue retornou VT=0x{vartype:04X}; esperado VT_UI4 (0x0013). HRESULT=0x00000000."
+                ),
+            );
+        }
+
+        let raw = unsafe { PropVariantToUInt32(&value) };
+        let clear_result = unsafe { PropVariantClear(&mut value) };
+        let raw = match raw {
+            Ok(raw) => raw,
+            Err(error) => {
+                let hresult = error.code().0 as u32;
+                return unavailable(
+                    at,
+                    &format!(
+                        "PropVariantToUInt32 falhou após validar VT_UI4 (HRESULT 0x{hresult:08X}): {error}"
+                    ),
+                );
+            }
+        };
+        if let Err(error) = clear_result {
+            let hresult = error.code().0 as u32;
+            return unavailable(
+                at,
+                &format!(
+                    "PropVariantClear falhou após leitura VT_UI4={raw} (HRESULT 0x{hresult:08X}): {error}"
+                ),
+            );
+        }
+
+        match raw {
+            0 => observed(
+                false,
+                "MMDevice API / IPropertyStore",
+                "PKEY_AudioEndpoint_Disable_SysFx (VT_UI4=0; efeitos habilitados)",
+                at,
+            ),
+            1 => observed(
+                true,
+                "MMDevice API / IPropertyStore",
+                "PKEY_AudioEndpoint_Disable_SysFx (VT_UI4=1; efeitos desabilitados)",
+                at,
+            ),
+            other => unavailable(
+                at,
+                &format!(
+                    "PKEY_AudioEndpoint_Disable_SysFx retornou VT_UI4={other}; esperado 0 ou 1. HRESULT=0x00000000."
+                ),
+            ),
+        }
     }
 
     fn audio_apo_property_label(pid: u32) -> Option<(&'static str, &'static str)> {
@@ -772,7 +872,8 @@ mod windows {
                     }
                 };
                 let endpoint_id = audio_endpoint_id(&device);
-                let property_store = unsafe { device.OpenPropertyStore(STGM_READ) }.ok();
+                let property_store_result = unsafe { device.OpenPropertyStore(STGM_READ) };
+                let property_store = property_store_result.as_ref().ok();
                 let name = audio_property_observed(
                     property_store.as_ref(),
                     &PKEY_Device_FriendlyName,
@@ -810,19 +911,12 @@ mod windows {
                             "IMMDevice::GetState não retornou o estado do endpoint.",
                         )
                     });
-                let system_effects_disabled = endpoint_id
-                    .as_deref()
-                    .and_then(|value| audio_endpoint_system_effects_disabled(value, flow_name))
-                    .map(|value| observed(
-                        value != 0,
-                        "Windows Registry / MMDevices",
-                        "PKEY_AudioEndpoint_Disable_SysFx",
-                        &at,
-                    ))
-                    .unwrap_or_else(|| unavailable(
-                        &at,
-                        "O endpoint não expôs PKEY_AudioEndpoint_Disable_SysFx; isso não significa que os aprimoramentos estejam desativados.",
-                    ));
+                let system_effects_disabled = audio_system_effects_disabled_observed(
+                    property_store_result
+                        .as_ref()
+                        .map_err(|error| error),
+                    &at,
+                );
                 let mut effects = Vec::new();
                 if let Some(endpoint_id) = endpoint_id.as_deref() {
                     for pid in [1, 2, 5, 6, 7] {
