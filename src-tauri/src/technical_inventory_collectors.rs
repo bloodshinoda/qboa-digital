@@ -979,7 +979,9 @@ mod windows {
             let name = String::from_utf16_lossy(
                 &name_buffer[..(name_length as usize).min(name_buffer.len())],
             );
-            names.push(format!("{name} (tipo=0x{enumerated_type:08X}, tamanho={data_size})"));
+            names.push(format!(
+                "{name} (tipo=0x{enumerated_type:08X}, tamanho={data_size})"
+            ));
         }
 
         let target_present = names.iter().any(|entry| {
