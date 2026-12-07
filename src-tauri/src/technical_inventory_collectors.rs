@@ -912,9 +912,7 @@ mod windows {
                         )
                     });
                 let system_effects_disabled = audio_system_effects_disabled_observed(
-                    property_store_result
-                        .as_ref()
-                        .map_err(|error| error),
+                    property_store_result.as_ref().map_err(|error| error),
                     &at,
                 );
                 let mut effects = Vec::new();
