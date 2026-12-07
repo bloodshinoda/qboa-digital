@@ -631,7 +631,8 @@ mod windows {
         >,
         at: &str,
     ) -> Observed<bool> {
-        use ::windows::Win32::Foundation::{GUID, PROPERTYKEY};
+        use ::windows::core::GUID;
+        use ::windows::Win32::Foundation::PROPERTYKEY;
         use ::windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
         use ::windows::Win32::System::Com::StructuredStorage::{
             PropVariantClear, PropVariantToUInt32,
@@ -875,7 +876,7 @@ mod windows {
                 let property_store_result = unsafe { device.OpenPropertyStore(STGM_READ) };
                 let property_store = property_store_result.as_ref().ok();
                 let name = audio_property_observed(
-                    property_store.as_ref(),
+                    property_store,
                     &PKEY_Device_FriendlyName,
                     "PKEY_Device_FriendlyName",
                     &at,
