@@ -3379,9 +3379,7 @@ mod windows {
             .map_err(|error| format!("CoSetProxyBlanket(Win32_VideoController): {error}"))?;
 
             let language = BSTR::from("WQL");
-            let query = BSTR::from(
-                "SELECT * FROM Win32_VideoController",
-            );
+            let query = BSTR::from("SELECT * FROM Win32_VideoController");
             let enumerator: IEnumWbemClassObject = unsafe {
                 services.ExecQuery(
                     &language,
