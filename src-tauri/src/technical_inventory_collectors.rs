@@ -497,7 +497,8 @@ mod windows {
             }
         }
 
-        let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };        if initialized.0 < 0 {
+        let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        if initialized.0 < 0 {
             return Err(format!(
                 "Não foi possível inicializar COM para consultar o áudio (HRESULT 0x{:08X}).",
                 initialized.0 as u32
@@ -917,8 +918,7 @@ mod windows {
              -> Option<Observed<bool>> {
                 match result {
                     Ok(store) => {
-                        let mut value =
-                            audio_system_effects_disabled_from_store(Ok(&store), at);
+                        let mut value = audio_system_effects_disabled_from_store(Ok(&store), at);
                         let detail = value.note.clone().unwrap_or_else(|| {
                             "GetValue concluído sem diagnóstico adicional.".into()
                         });
@@ -1466,7 +1466,8 @@ mod windows {
     struct SmbiosStructure {
         structure_type: u8,
         offset: usize,
-        formatted_length: usize,        strings_start: usize,
+        formatted_length: usize,
+        strings_start: usize,
         strings_end: usize,
     }
 
@@ -1965,7 +1966,8 @@ mod windows {
             }
             .map_err(|error| format!("ExecQuery(Win32_Tpm): {error}"))?;
 
-            let mut objects = [None];            let mut returned = 0;
+            let mut objects = [None];
+            let mut returned = 0;
             unsafe {
                 let status = enumerator.Next(WBEM_INFINITE, &mut objects, &mut returned);
                 if status.is_err() {
@@ -2464,7 +2466,8 @@ mod windows {
 
     #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
     fn cpuid_cpu_cache_sizes(_logical_processors: Option<u32>) -> CpuCacheSizes {
-        CpuCacheSizes::default()    }
+        CpuCacheSizes::default()
+    }
 
     pub(super) fn collect_cpu_category() -> Result<CategoryCollection<CpuCategory>, String> {
         let started = Instant::now();
@@ -2963,7 +2966,8 @@ mod windows {
         }
 
         let result = (|| -> Result<Vec<GpuAdapterInfo>, String> {
-            let locator: IWbemLocator =                unsafe { CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER) }
+            let locator: IWbemLocator =
+                unsafe { CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER) }
                     .map_err(|error| format!("CoCreateInstance(WbemLocator): {error}"))?;
             let namespace = BSTR::from("ROOT\\CIMV2");
             let empty = BSTR::new();
@@ -3562,7 +3566,8 @@ mod windows {
 
     fn enumerate_display_devices(device: Option<&str>, index: u32) -> Option<DisplayDeviceW> {
         let mut result: DisplayDeviceW = unsafe { std::mem::zeroed() };
-        result.cb = std::mem::size_of::<DisplayDeviceW>() as u32;        let device = device.map(wide);
+        result.cb = std::mem::size_of::<DisplayDeviceW>() as u32;
+        let device = device.map(wide);
         let pointer = device.as_ref().map_or(ptr::null(), |value| value.as_ptr());
         (unsafe { EnumDisplayDevicesW(pointer, index, &mut result, 0) } != 0).then_some(result)
     }
