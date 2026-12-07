@@ -1340,6 +1340,7 @@ pub struct DriverDeviceInfo {
 pub enum PnpDeviceState {
     Started,
     Disabled,
+    Missing,
     Error,
     Unknown,
 }
