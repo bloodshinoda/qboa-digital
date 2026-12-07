@@ -26,6 +26,7 @@ mod windows {
     const HKEY_LOCAL_MACHINE: isize = 0x8000_0002u32 as i32 as isize;
     const RRF_RT_REG_SZ: u32 = 0x0000_0002;
     const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+    const RRF_RT_ANY: u32 = 0x0000_FFFF;
 
     #[repr(C)]
     struct FileTime {
@@ -821,8 +822,62 @@ mod windows {
         }
     }
 
+    fn audio_sysfx_registry_diagnostic(endpoint_id: Option<&str>, flow_name: &str) -> String {
+        let Some(endpoint_id) = endpoint_id else {
+            return "Registro Properties: ID do endpoint indisponível; consulta não executada.".into();
+        };
+        let Some(guid) = audio_endpoint_registry_guid(endpoint_id) else {
+            return "Registro Properties: não foi possível extrair o GUID do endpoint.".into();
+        };
+
+        let sub_key = wide(&format!(
+            "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\{flow_name}\\{{{guid}}}\\Properties"
+        ));
+        let value_name = wide("{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5");
+        let mut bytes = [0u8; 16];
+        let mut size = bytes.len() as u32;
+        let mut value_type = 0u32;
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                sub_key.as_ptr(),
+                value_name.as_ptr(),
+                RRF_RT_ANY,
+                &mut value_type,
+                bytes.as_mut_ptr() as *mut c_void,
+                &mut size,
+            )
+        };
+        let path = format!(
+            "HKLM\\{sub_key:?}\\{{1da5d803-d492-4edd-8c23-e0c0ffee7f0e}},5"
+        );
+        if status != 0 {
+            return format!(
+                "Registro Properties: RegGetValueW status=0x{status:08X}; caminho={path}; tipo=0x{value_type:08X}; bytes_lidos={size}."
+            );
+        }
+
+        let raw = bytes[..(size as usize).min(bytes.len())]
+            .iter()
+            .map(|byte| format!("{byte:02X}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if value_type == 4 && size == 4 {
+            let value = u32::from_le_bytes(bytes[..4].try_into().unwrap_or_default());
+            format!(
+                "Registro Properties: RegGetValueW status=0x00000000; REG_DWORD=0x{value:08X} ({value}); bytes={raw}; caminho={path}."
+            )
+        } else {
+            format!(
+                "Registro Properties: RegGetValueW status=0x00000000; tipo=0x{value_type:08X}; bytes_lidos={size}; dados={raw}; não é REG_DWORD de 4 bytes; caminho={path}."
+            )
+        }
+    }
+
     fn audio_system_effects_disabled_observed(
         device: &::windows::Win32::Media::Audio::IMMDevice,
+        endpoint_id: Option<&str>,
+        flow_name: &str,
         legacy_property_store: Result<
             &::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore,
             &::windows::core::Error,
@@ -970,8 +1025,9 @@ mod windows {
             .note
             .clone()
             .unwrap_or_else(|| "rota legada sem diagnóstico adicional".into());
+        let registry_diagnostic = audio_sysfx_registry_diagnostic(endpoint_id, flow_name);
         fallback.note = Some(format!(
-            "Nenhum dos três contextos FxPropertyStore testados expôs PKEY_AudioEndpoint_Disable_SysFx como VT_UI4=0/1. Diagnóstico das rotas: {}. Rota legada IMMDevice::OpenPropertyStore: {legacy_diagnostic}",
+            "Nenhum dos três contextos FxPropertyStore testados expôs PKEY_AudioEndpoint_Disable_SysFx como VT_UI4=0/1. Diagnóstico das rotas APO: {}. Rota oficial IMMDevice::OpenPropertyStore: {legacy_diagnostic}. Comparação read-only do Registro Properties: {registry_diagnostic}",
             diagnostics.join(" | ")
         ));
         fallback
@@ -1157,6 +1213,8 @@ mod windows {
                     });
                 let system_effects_disabled = audio_system_effects_disabled_observed(
                     &device,
+                    endpoint_id.as_deref(),
+                    flow_name,
                     property_store_result.as_ref().map_err(|error| error),
                     &at,
                 );
