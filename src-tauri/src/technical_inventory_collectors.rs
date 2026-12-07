@@ -412,31 +412,28 @@ mod windows {
                     at,
                     "A versão do driver não foi encontrada para a instância PnP associada ao endpoint.",
                 ));
-            let problem_code = pnp_id
-                .as_deref()
-                .and_then(|id| problem_map.get(&normalize_pnp_device_id(id)).copied().flatten());
+            let problem_code = pnp_id.as_deref().and_then(|id| {
+                problem_map
+                    .get(&normalize_pnp_device_id(id))
+                    .copied()
+                    .flatten()
+            });
             let driver_status = pnp_device_state(problem_code)
-                .map(|value| observed(
-                    value,
-                    "WMI/Win32_PnPEntity",
-                    "ConfigManagerErrorCode",
-                    at,
-                ))
-                .unwrap_or_else(|| unavailable(
-                    at,
-                    "O Windows não forneceu ConfigManagerErrorCode para a instância PnP associada.",
-                ));
+                .map(|value| observed(value, "WMI/Win32_PnPEntity", "ConfigManagerErrorCode", at))
+                .unwrap_or_else(|| {
+                    unavailable(
+                        at,
+                        "O Windows não forneceu ConfigManagerErrorCode para a instância PnP associada.",
+                    )
+                });
             let driver_problem_code = problem_code
-                .map(|value| observed(
-                    value,
-                    "WMI/Win32_PnPEntity",
-                    "ConfigManagerErrorCode",
-                    at,
-                ))
-                .unwrap_or_else(|| unavailable(
-                    at,
-                    "Código de problema PnP indisponível para a instância associada.",
-                ));
+                .map(|value| observed(value, "WMI/Win32_PnPEntity", "ConfigManagerErrorCode", at))
+                .unwrap_or_else(|| {
+                    unavailable(
+                        at,
+                        "Código de problema PnP indisponível para a instância associada.",
+                    )
+                });
 
             let device_id = endpoint_id
                 .as_ref()
@@ -4231,49 +4228,69 @@ mod windows {
                     return std::collections::HashMap::new();
                 }
                 let result = (|| {
-                    let locator: IWbemLocator = unsafe {
-                        CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)
-                    }.ok()?;
+                    let locator: IWbemLocator =
+                        unsafe { CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER) }
+                            .ok()?;
                     let namespace = BSTR::from("ROOT\\CIMV2");
                     let empty = BSTR::new();
                     let services = unsafe {
                         locator.ConnectServer(&namespace, &empty, &empty, &empty, 0, &empty, None)
-                    }.ok()?;
+                    }
+                    .ok()?;
                     unsafe {
-                        CoSetProxyBlanket(&services, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, None,
-                            RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE)
-                    }.ok()?;
+                        CoSetProxyBlanket(
+                            &services,
+                            RPC_C_AUTHN_WINNT,
+                            RPC_C_AUTHZ_NONE,
+                            None,
+                            RPC_C_AUTHN_LEVEL_CALL,
+                            RPC_C_IMP_LEVEL_IMPERSONATE,
+                            None,
+                            EOAC_NONE,
+                        )
+                    }
+                    .ok()?;
                     let language = BSTR::from("WQL");
                     let query = BSTR::from(
-                        "SELECT PNPDeviceID, ConfigManagerErrorCode FROM Win32_PnPEntity"
+                        "SELECT PNPDeviceID, ConfigManagerErrorCode FROM Win32_PnPEntity",
                     );
                     let enumerator: IEnumWbemClassObject = unsafe {
-                        services.ExecQuery(&language, &query,
-                            WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, None)
-                    }.ok()?;
+                        services.ExecQuery(
+                            &language,
+                            &query,
+                            WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
+                            None,
+                        )
+                    }
+                    .ok()?;
                     let mut map = std::collections::HashMap::new();
                     loop {
                         let mut objects = [None];
                         let mut returned = 0;
-                        if unsafe { enumerator.Next(WBEM_INFINITE, &mut objects, &mut returned) }.is_err()
+                        if unsafe { enumerator.Next(WBEM_INFINITE, &mut objects, &mut returned) }
+                            .is_err()
                             || returned == 0
                         {
                             break;
                         }
-                        let Some(object) = objects[0].as_ref() else { continue };
-                        let Some(id) = property_string(object, ::windows::core::w!("PNPDeviceID")) else {
+                        let Some(object) = objects[0].as_ref() else {
                             continue;
                         };
-                        let code = property_u32(
-                            object,
-                            ::windows::core::w!("ConfigManagerErrorCode"),
-                        );
+                        let Some(id) = property_string(object, ::windows::core::w!("PNPDeviceID"))
+                        else {
+                            continue;
+                        };
+                        let code =
+                            property_u32(object, ::windows::core::w!("ConfigManagerErrorCode"));
                         map.insert(normalize_pnp_device_id(&id), code);
                     }
                     Some(map)
-                })().unwrap_or_default();
+                })()
+                .unwrap_or_default();
                 if initialized_here {
-                    unsafe { CoUninitialize(); }
+                    unsafe {
+                        CoUninitialize();
+                    }
                 }
                 result
             })
