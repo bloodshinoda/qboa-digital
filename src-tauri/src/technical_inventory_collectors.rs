@@ -824,7 +824,8 @@ mod windows {
 
     fn audio_sysfx_registry_diagnostic(endpoint_id: Option<&str>, flow_name: &str) -> String {
         let Some(endpoint_id) = endpoint_id else {
-            return "Registro Properties: ID do endpoint indisponível; consulta não executada.".into();
+            return "Registro Properties: ID do endpoint indisponível; consulta não executada."
+                .into();
         };
         let Some(guid) = audio_endpoint_registry_guid(endpoint_id) else {
             return "Registro Properties: não foi possível extrair o GUID do endpoint.".into();
@@ -849,9 +850,7 @@ mod windows {
                 &mut size,
             )
         };
-        let path = format!(
-            "HKLM\\{registry_path}\\{{1da5d803-d492-4edd-8c23-e0c0ffee7f0e}},5"
-        );
+        let path = format!("HKLM\\{registry_path}\\{{1da5d803-d492-4edd-8c23-e0c0ffee7f0e}},5");
         if status != 0 {
             return format!(
                 "Registro Properties: RegGetValueW status=0x{status:08X}; caminho={path}; tipo=0x{value_type:08X}; bytes_lidos={size}."
