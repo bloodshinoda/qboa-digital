@@ -3475,7 +3475,8 @@ mod windows {
                             "Código de problema PnP indisponível para o adaptador gráfico.",
                         )
                     });
-                let pnp_device_id = pnp.clone()
+                let pnp_device_id = p
+                    .clone()
                     .map(|value| {
                         observed(
                             Sensitive {
