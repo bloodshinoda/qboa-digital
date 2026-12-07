@@ -12,7 +12,8 @@ use crate::technical_inventory::{
     GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo, InventoryConfidence,
     InventoryIssue, InventorySource, InventoryValueState, MachineIdentity, MemoryCategory,
     MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo, Observed,
-    OsArchitecture, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory, TpmInfo,
+    OsArchitecture, PnpDeviceState, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory,
+    TpmInfo,
 };
 use std::time::Instant;
 
@@ -4215,7 +4216,9 @@ mod windows {
         }
 
         fn property_u32(object: &IWbemClassObject, name: PCWSTR) -> Option<u32> {
-            property_string(object, name)?.parse().ok()
+            let mut value = VARIANT::default();
+            unsafe { object.Get(name, 0, &mut value, None, None) }.ok()?;
+            u32::try_from(&value).ok()
         }
 
         std::thread::Builder::new()
