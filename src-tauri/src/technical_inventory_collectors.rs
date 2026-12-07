@@ -3380,7 +3380,7 @@ mod windows {
 
             let language = BSTR::from("WQL");
             let query = BSTR::from(
-                "SELECT Name, AdapterCompatibility, PNPDeviceID, DriverProviderName, DriverVersion, DriverDate FROM Win32_VideoController",
+                "SELECT * FROM Win32_VideoController",
             );
             let enumerator: IEnumWbemClassObject = unsafe {
                 services.ExecQuery(
