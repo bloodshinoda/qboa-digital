@@ -701,7 +701,7 @@ mod windows {
         )
     }
 
-    fn audio_system_effects_disabled_observed(
+    fn audio_system_effects_disabled_from_store(
         property_store: Result<
             &::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore,
             &::windows::core::Error,
@@ -818,6 +818,100 @@ mod windows {
                     "PKEY_AudioEndpoint_Disable_SysFx retornou VT_UI4={other}; esperado 0 ou 1. HRESULT=0x00000000. Enumeração: {enumeration}"
                 ),
             ),
+        }
+    }
+
+    fn audio_system_effects_disabled_observed(
+        device: &::windows::Win32::Media::Audio::IMMDevice,
+        legacy_property_store: Result<
+            &::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore,
+            &::windows::core::Error,
+        >,
+        at: &str,
+    ) -> Observed<bool> {
+        use ::windows::Win32::Media::Audio::IAudioSystemEffectsPropertyStore;
+        use ::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, STGM_READ};
+        use ::windows::Win32::System::Com::StructuredStorage::{
+            InitPropVariantFromCLSID, PropVariantClear,
+        };
+        use ::windows::core::GUID;
+
+        // Contexto oficial do WMALFXGFXAPO, declarado pelo driver Microsoft.
+        // O endpoint pode expor esse contexto na árvore FxPropertyStore, separado
+        // do PropertyStore legado aberto diretamente por IMMDevice.
+        let context = GUID {
+            data1: 0xB13412EE,
+            data2: 0x07AF,
+            data3: 0x4C57,
+            data4: [0xB0, 0x8B, 0xE3, 0x27, 0xF8, 0xDB, 0x08, 0x5B],
+        };
+
+        let new_store_result = unsafe { InitPropVariantFromCLSID(&context) }
+            .map_err(|error| {
+                format!(
+                    "InitPropVariantFromCLSID(WMALFXGFXAPO_Context) falhou (HRESULT=0x{:08X}): {error}",
+                    error.code().0 as u32
+                )
+            })
+            .and_then(|mut activation_param| {
+                let activated = unsafe {
+                    device.Activate::<IAudioSystemEffectsPropertyStore>(
+                        CLSCTX_INPROC_SERVER,
+                        Some(&activation_param),
+                    )
+                };
+                let clear_result = unsafe { PropVariantClear(&mut activation_param) };
+                match activated {
+                    Err(error) => Err(format!(
+                        "IMMDevice::Activate(IAudioSystemEffectsPropertyStore, contexto {{B13412EE-07AF-4C57-B08B-E327F8DB085B}}) falhou (HRESULT=0x{:08X}): {error}; PropVariantClear={}",
+                        error.code().0 as u32,
+                        match clear_result {
+                            Ok(()) => "HRESULT=0x00000000".to_string(),
+                            Err(clear_error) => format!("HRESULT=0x{:08X}: {clear_error}", clear_error.code().0 as u32),
+                        }
+                    )),
+                    Ok(effects_store) => {
+                        if let Err(error) = clear_result {
+                            return Err(format!(
+                                "PropVariantClear do parâmetro de ativação falhou (HRESULT=0x{:08X}): {error}"
+                                , error.code().0 as u32
+                            ));
+                        }
+                        unsafe { effects_store.OpenUserPropertyStore(STGM_READ.0) }.map_err(|error| {
+                            format!(
+                                "IAudioSystemEffectsPropertyStore::OpenUserPropertyStore(STGM_READ) falhou (HRESULT=0x{:08X}): {error}",
+                                error.code().0 as u32
+                            )
+                        })
+                    }
+                }
+            });
+
+        match new_store_result {
+            Ok(store) => {
+                let result = audio_system_effects_disabled_from_store(Ok(&store), at);
+                if result.state == InventoryValueState::Available {
+                    return result;
+                }
+
+                let mut fallback = audio_system_effects_disabled_from_store(legacy_property_store, at);
+                let new_diagnostic = result.note.unwrap_or_else(|| {
+                    "A leitura pelo contexto WMALFXGFXAPO não retornou valor disponível.".into()
+                });
+                fallback.note = Some(format!(
+                    "Rota Windows 11 (IAudioSystemEffectsPropertyStore/User): {new_diagnostic} Rota legada (IMMDevice::OpenPropertyStore): {}",
+                    fallback.note.clone().unwrap_or_else(|| "sem diagnóstico adicional".into())
+                ));
+                fallback
+            }
+            Err(new_error) => {
+                let mut fallback = audio_system_effects_disabled_from_store(legacy_property_store, at);
+                fallback.note = Some(format!(
+                    "Rota Windows 11 (IAudioSystemEffectsPropertyStore/User): {new_error}. Rota legada (IMMDevice::OpenPropertyStore): {}",
+                    fallback.note.clone().unwrap_or_else(|| "sem diagnóstico adicional".into())
+                ));
+                fallback
+            }
         }
     }
 
@@ -1000,6 +1094,7 @@ mod windows {
                         )
                     });
                 let system_effects_disabled = audio_system_effects_disabled_observed(
+                    &device,
                     property_store_result.as_ref().map_err(|error| error),
                     &at,
                 );
