@@ -830,9 +830,10 @@ mod windows {
             return "Registro Properties: não foi possível extrair o GUID do endpoint.".into();
         };
 
-        let sub_key = wide(&format!(
+        let registry_path = format!(
             "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\{flow_name}\\{{{guid}}}\\Properties"
-        ));
+        );
+        let sub_key = wide(&registry_path);
         let value_name = wide("{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5");
         let mut bytes = [0u8; 16];
         let mut size = bytes.len() as u32;
@@ -849,7 +850,7 @@ mod windows {
             )
         };
         let path = format!(
-            "HKLM\\{sub_key:?}\\{{1da5d803-d492-4edd-8c23-e0c0ffee7f0e}},5"
+            "HKLM\\{registry_path}\\{{1da5d803-d492-4edd-8c23-e0c0ffee7f0e}},5"
         );
         if status != 0 {
             return format!(
