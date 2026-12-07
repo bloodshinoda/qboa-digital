@@ -632,7 +632,7 @@ mod windows {
         at: &str,
     ) -> Observed<bool> {
         use ::windows::Win32::Foundation::{GUID, PROPERTYKEY};
-        use ::windows::System::Com::StructuredStorage::PROPVARIANT;
+        use ::windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
         use ::windows::Win32::System::Com::StructuredStorage::{
             PropVariantClear, PropVariantToUInt32,
         };
