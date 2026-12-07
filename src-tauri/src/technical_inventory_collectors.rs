@@ -624,6 +624,82 @@ mod windows {
         valid.then(|| guid.to_string())
     }
 
+    fn audio_property_key_diagnostic(
+        store: &::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore,
+        target: &::windows::Win32::Foundation::PROPERTYKEY,
+    ) -> String {
+        let count = match unsafe { store.GetCount() } {
+            Ok(count) => count,
+            Err(error) => {
+                let hresult = error.code().0 as u32;
+                return format!(
+                    "IPropertyStore::GetCount falhou (HRESULT=0x{hresult:08X}): {error}; nenhuma chave foi enumerada."
+                );
+            }
+        };
+
+        let target_guid = &target.fmtid;
+        let mut entries = Vec::new();
+        let mut target_found = false;
+        let limit = count.min(512);
+        for index in 0..limit {
+            match unsafe { store.GetAt(index) } {
+                Ok(key) => {
+                    let guid = format!(
+                        "{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}",
+                        key.fmtid.data1,
+                        key.fmtid.data2,
+                        key.fmtid.data3,
+                        key.fmtid.data4[0],
+                        key.fmtid.data4[1],
+                        key.fmtid.data4[2],
+                        key.fmtid.data4[3],
+                        key.fmtid.data4[4],
+                        key.fmtid.data4[5],
+                        key.fmtid.data4[6],
+                        key.fmtid.data4[7],
+                    );
+                    let matches_target = key.fmtid == *target_guid && key.pid == target.pid;
+                    target_found |= matches_target;
+                    entries.push(format!(
+                        "GetAt[{index}] HRESULT=0x00000000 GUID={{{guid}}} PID={}{}",
+                        key.pid,
+                        if matches_target { " [SYSFX]" } else { "" }
+                    ));
+                }
+                Err(error) => {
+                    let hresult = error.code().0 as u32;
+                    entries.push(format!(
+                        "GetAt[{index}] HRESULT=0x{hresult:08X}: {error}; enumeração interrompida."
+                    ));
+                    break;
+                }
+            }
+        }
+
+        let truncation = if count > limit {
+            format!("; listagem limitada a {limit} de {count} propriedades")
+        } else {
+            String::new()
+        };
+        format!(
+            "IPropertyStore::GetCount HRESULT=0x00000000 count={count}; chave SysFx GUID={{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}} PID={}; presente_na_enumeração={target_found}{truncation}. {}",
+            target_guid.data1,
+            target_guid.data2,
+            target_guid.data3,
+            target_guid.data4[0],
+            target_guid.data4[1],
+            target_guid.data4[2],
+            target_guid.data4[3],
+            target_guid.data4[4],
+            target_guid.data4[5],
+            target_guid.data4[6],
+            target_guid.data4[7],
+            target.pid,
+            entries.join("; ")
+        )
+    }
+
     fn audio_system_effects_disabled_observed(
         property_store: Result<
             &::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore,
@@ -656,12 +732,13 @@ mod windows {
                 return unavailable(
                     at,
                     &format!(
-                        "IMMDevice::OpenPropertyStore(STGM_READ) falhou (HRESULT 0x{hresult:08X}): {error}"
+                        "IMMDevice::OpenPropertyStore(STGM_READ) falhou (HRESULT 0x{hresult:08X}): {error}. A enumeração GetCount/GetAt não pôde ser executada sem o PropertyStore."
                     ),
                 );
             }
         };
 
+        let enumeration = audio_property_key_diagnostic(store, &key);
         let mut value: PROPVARIANT = match unsafe { store.GetValue(&key) } {
             Ok(value) => value,
             Err(error) => {
@@ -669,7 +746,7 @@ mod windows {
                 return unavailable(
                     at,
                     &format!(
-                        "IPropertyStore::GetValue(PKEY_AudioEndpoint_Disable_SysFx) falhou (HRESULT 0x{hresult:08X}): {error}"
+                        "IPropertyStore::GetValue(PKEY_AudioEndpoint_Disable_SysFx) falhou (HRESULT 0x{hresult:08X}): {error}. Enumeração: {enumeration}"
                     ),
                 );
             }
@@ -677,13 +754,18 @@ mod windows {
 
         let vartype = value.vt().0;
         if vartype != 19 {
-            unsafe {
-                let _ = PropVariantClear(&mut value);
-            }
+            let clear_result = unsafe { PropVariantClear(&mut value) };
+            let clear_diagnostic = match clear_result {
+                Ok(()) => "PropVariantClear HRESULT=0x00000000".to_string(),
+                Err(error) => format!(
+                    "PropVariantClear HRESULT=0x{:08X}: {error}",
+                    error.code().0 as u32
+                ),
+            };
             return unavailable(
                 at,
                 &format!(
-                    "IPropertyStore::GetValue retornou VT=0x{vartype:04X}; esperado VT_UI4 (0x0013). HRESULT=0x00000000."
+                    "IPropertyStore::GetValue retornou VT=0x{vartype:04X}; esperado VT_UI4 (0x0013). HRESULT=0x00000000; {clear_diagnostic}. Enumeração: {enumeration}"
                 ),
             );
         }
@@ -697,7 +779,7 @@ mod windows {
                 return unavailable(
                     at,
                     &format!(
-                        "PropVariantToUInt32 falhou após validar VT_UI4 (HRESULT 0x{hresult:08X}): {error}"
+                        "PropVariantToUInt32 falhou após validar VT_UI4 (HRESULT 0x{hresult:08X}): {error}. Enumeração: {enumeration}"
                     ),
                 );
             }
@@ -707,7 +789,7 @@ mod windows {
             return unavailable(
                 at,
                 &format!(
-                    "PropVariantClear falhou após leitura VT_UI4={raw} (HRESULT 0x{hresult:08X}): {error}"
+                    "PropVariantClear falhou após leitura VT_UI4={raw} (HRESULT 0x{hresult:08X}): {error}. Enumeração: {enumeration}"
                 ),
             );
         }
@@ -716,19 +798,23 @@ mod windows {
             0 => observed(
                 false,
                 "MMDevice API / IPropertyStore",
-                "PKEY_AudioEndpoint_Disable_SysFx (VT_UI4=0; efeitos habilitados)",
+                &format!(
+                    "PKEY_AudioEndpoint_Disable_SysFx (VT_UI4=0; efeitos habilitados). Enumeração: {enumeration}"
+                ),
                 at,
             ),
             1 => observed(
                 true,
                 "MMDevice API / IPropertyStore",
-                "PKEY_AudioEndpoint_Disable_SysFx (VT_UI4=1; efeitos desabilitados)",
+                &format!(
+                    "PKEY_AudioEndpoint_Disable_SysFx (VT_UI4=1; efeitos desabilitados). Enumeração: {enumeration}"
+                ),
                 at,
             ),
             other => unavailable(
                 at,
                 &format!(
-                    "PKEY_AudioEndpoint_Disable_SysFx retornou VT_UI4={other}; esperado 0 ou 1. HRESULT=0x00000000."
+                    "PKEY_AudioEndpoint_Disable_SysFx retornou VT_UI4={other}; esperado 0 ou 1. HRESULT=0x00000000. Enumeração: {enumeration}"
                 ),
             ),
         }
