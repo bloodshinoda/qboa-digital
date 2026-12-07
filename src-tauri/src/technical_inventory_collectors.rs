@@ -5067,27 +5067,27 @@ mod windows {
         use super::*;
 
         #[test]
-        #[test]
-    fn classifies_gpu_adapter_from_d3dkmt_type_flags() {
-        assert_eq!(
-            gpu_adapter_kind_from_d3dkmt_flags(1 << 2),
-            GpuAdapterKind::Virtual
-        );
-        assert_eq!(
-            gpu_adapter_kind_from_d3dkmt_flags(1 << 5),
-            GpuAdapterKind::Integrated
-        );
-        assert_eq!(
-            gpu_adapter_kind_from_d3dkmt_flags(1 << 4),
-            GpuAdapterKind::Dedicated
-        );
-        assert_eq!(
-            gpu_adapter_kind_from_d3dkmt_flags(0),
-            GpuAdapterKind::Unknown
-        );
-    }
+        fn classifies_gpu_adapter_from_d3dkmt_type_flags() {
+            assert_eq!(
+                gpu_adapter_kind_from_d3dkmt_flags(1 << 2),
+                GpuAdapterKind::Virtual
+            );
+            assert_eq!(
+                gpu_adapter_kind_from_d3dkmt_flags(1 << 5),
+                GpuAdapterKind::Integrated
+            );
+            assert_eq!(
+                gpu_adapter_kind_from_d3dkmt_flags(1 << 4),
+                GpuAdapterKind::Dedicated
+            );
+            assert_eq!(
+                gpu_adapter_kind_from_d3dkmt_flags(0),
+                GpuAdapterKind::Unknown
+            );
+        }
 
-    fn extracts_pci_device_id_when_vendor_and_device_share_segment() {
+        #[test]
+        fn extracts_pci_device_id_when_vendor_and_device_share_segment() {
             assert_eq!(
                 pci_device_id(r"PCI\VEN_1002&DEV_1638&SUBSYS_16361002&REV_C9\4&12C9051D&0&0041"),
                 Some("1638".to_string())
