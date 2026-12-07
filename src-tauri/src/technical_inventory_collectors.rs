@@ -889,8 +889,12 @@ mod windows {
 
         match new_store_result {
             Ok(store) => {
-                let result = audio_system_effects_disabled_from_store(Ok(&store), at);
+                let mut result = audio_system_effects_disabled_from_store(Ok(&store), at);
                 if result.state == InventoryValueState::Available {
+                    result.note = Some(format!(
+                        "Leitura pela rota Windows 11: IMMDevice::Activate HRESULT=0x00000000; IAudioSystemEffectsPropertyStore::OpenUserPropertyStore(STGM_READ) HRESULT=0x00000000; contexto={{B13412EE-07AF-4C57-B08B-E327F8DB085B}}. {}",
+                        result.note.clone().unwrap_or_else(|| "PKEY lida com sucesso.".into())
+                    ));
                     return result;
                 }
 
