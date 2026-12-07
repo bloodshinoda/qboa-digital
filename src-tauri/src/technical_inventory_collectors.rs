@@ -604,6 +604,7 @@ mod windows {
             "eCapture",
             &capture_defaults,
             &driver_map,
+            &problem_map,
             &at,
         );
         match capture {
