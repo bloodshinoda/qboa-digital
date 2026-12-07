@@ -164,6 +164,24 @@ mod windows {
             class_length: *mut u32,
             last_write_time: *mut c_void,
         ) -> i32;
+        fn RegQueryValueExW(
+            key: isize,
+            value: *const u16,
+            reserved: *mut u32,
+            value_type: *mut u32,
+            data: *mut u8,
+            data_size: *mut u32,
+        ) -> i32;
+        fn RegEnumValueW(
+            key: isize,
+            index: u32,
+            value_name: *mut u16,
+            value_name_length: *mut u32,
+            reserved: *mut u32,
+            value_type: *mut u32,
+            data: *mut u8,
+            data_size: *mut u32,
+        ) -> i32;
         fn RegCloseKey(key: isize) -> i32;
     }
 
@@ -831,47 +849,167 @@ mod windows {
             return "Registro Properties: não foi possível extrair o GUID do endpoint.".into();
         };
 
+        const KEY_QUERY_VALUE: u32 = 0x0001;
+        const KEY_ENUMERATE_SUB_KEYS: u32 = 0x0008;
+        const ERROR_SUCCESS: i32 = 0;
+        const ERROR_NO_MORE_ITEMS: i32 = 259;
+        const ERROR_MORE_DATA: i32 = 234;
+        const ERROR_FILE_NOT_FOUND: i32 = 2;
+
         let registry_path = format!(
             "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\{flow_name}\\{{{guid}}}\\Properties"
         );
+        let path = format!("HKLM\\{registry_path}");
         let sub_key = wide(&registry_path);
-        let value_name = wide("{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5");
-        let mut bytes = [0u8; 16];
-        let mut size = bytes.len() as u32;
-        let mut value_type = 0u32;
-        let status = unsafe {
-            RegGetValueW(
+        let mut key = 0isize;
+        let open_status = unsafe {
+            RegOpenKeyExW(
                 HKEY_LOCAL_MACHINE,
                 sub_key.as_ptr(),
-                value_name.as_ptr(),
-                RRF_RT_ANY,
-                &mut value_type,
-                bytes.as_mut_ptr() as *mut c_void,
-                &mut size,
+                0,
+                KEY_QUERY_VALUE | KEY_ENUMERATE_SUB_KEYS,
+                &mut key,
             )
         };
-        let path = format!("HKLM\\{registry_path}\\{{1da5d803-d492-4edd-8c23-e0c0ffee7f0e}},5");
-        if status != 0 {
+        if open_status != ERROR_SUCCESS {
             return format!(
-                "Registro Properties: RegGetValueW status=0x{status:08X}; caminho={path}; tipo=0x{value_type:08X}; bytes_lidos={size}."
+                "Registro Properties: RegOpenKeyExW status=0x{:08X}; chave={path}; consulta de valor e enumeração não executadas.",
+                open_status as u32
             );
         }
 
-        let raw = bytes[..(size as usize).min(bytes.len())]
-            .iter()
-            .map(|byte| format!("{byte:02X}"))
-            .collect::<Vec<_>>()
-            .join(" ");
-        if value_type == 4 && size == 4 {
-            let value = u32::from_le_bytes(bytes[..4].try_into().unwrap_or_default());
+        let value_name_text = "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5";
+        let value_name = wide(value_name_text);
+        let mut value_type = 0u32;
+        let mut required_size = 0u32;
+        let query_size_status = unsafe {
+            RegQueryValueExW(
+                key,
+                value_name.as_ptr(),
+                ptr::null_mut(),
+                &mut value_type,
+                ptr::null_mut(),
+                &mut required_size,
+            )
+        };
+
+        let value_diagnostic = if query_size_status == ERROR_SUCCESS {
+            let mut data = vec![0u8; required_size as usize];
+            let mut actual_size = required_size;
+            let mut actual_type = value_type;
+            let query_data_status = unsafe {
+                RegQueryValueExW(
+                    key,
+                    value_name.as_ptr(),
+                    ptr::null_mut(),
+                    &mut actual_type,
+                    if data.is_empty() {
+                        ptr::null_mut()
+                    } else {
+                        data.as_mut_ptr()
+                    },
+                    &mut actual_size,
+                )
+            };
+            if query_data_status == ERROR_SUCCESS {
+                data.truncate((actual_size as usize).min(data.len()));
+                let raw = data
+                    .iter()
+                    .map(|byte| format!("{byte:02X}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if actual_type == 4 && actual_size == 4 && data.len() == 4 {
+                    let value = u32::from_le_bytes(data[..4].try_into().unwrap_or_default());
+                    format!(
+                        "RegQueryValueExW status=0x00000000; REG_DWORD=0x{value:08X} ({value}); bytes_lidos={actual_size}; dados={raw}"
+                    )
+                } else {
+                    format!(
+                        "RegQueryValueExW status=0x00000000; tipo=0x{actual_type:08X}; bytes_lidos={actual_size}; dados={raw}; não é REG_DWORD de 4 bytes"
+                    )
+                }
+            } else {
+                format!(
+                    "RegQueryValueExW (dados) status=0x{:08X}; tipo_inicial=0x{value_type:08X}; tamanho_informado={required_size}; bytes_lidos=0",
+                    query_data_status as u32
+                )
+            }
+        } else {
+            let meaning = if query_size_status == ERROR_FILE_NOT_FOUND {
+                "chave aberta com sucesso; valor solicitado não existe"
+            } else {
+                "não foi possível consultar o valor"
+            };
             format!(
-                "Registro Properties: RegGetValueW status=0x00000000; REG_DWORD=0x{value:08X} ({value}); bytes={raw}; caminho={path}."
+                "RegQueryValueExW (tamanho) status=0x{:08X}; {meaning}; tipo=0x{value_type:08X}; tamanho=0",
+                query_size_status as u32
+            )
+        };
+
+        let mut names = Vec::new();
+        let mut enum_status = ERROR_SUCCESS;
+        for index in 0..512u32 {
+            let mut name_buffer = [0u16; 512];
+            let mut name_length = name_buffer.len() as u32;
+            let mut enumerated_type = 0u32;
+            let mut data_size = 0u32;
+            enum_status = unsafe {
+                RegEnumValueW(
+                    key,
+                    index,
+                    name_buffer.as_mut_ptr(),
+                    &mut name_length,
+                    ptr::null_mut(),
+                    &mut enumerated_type,
+                    ptr::null_mut(),
+                    &mut data_size,
+                )
+            };
+            if enum_status == ERROR_NO_MORE_ITEMS {
+                break;
+            }
+            if enum_status == ERROR_MORE_DATA {
+                names.push(format!("<nome_maior_que_buffer_no_indice_{index}>"));
+                continue;
+            }
+            if enum_status != ERROR_SUCCESS {
+                break;
+            }
+            let name = String::from_utf16_lossy(
+                &name_buffer[..(name_length as usize).min(name_buffer.len())],
+            );
+            names.push(format!("{name} (tipo=0x{enumerated_type:08X}, tamanho={data_size})"));
+        }
+
+        let target_present = names.iter().any(|entry| {
+            entry
+                .split(" (tipo=")
+                .next()
+                .is_some_and(|name| name.eq_ignore_ascii_case(value_name_text))
+        });
+        let enumeration = if names.is_empty() {
+            "nenhum nome enumerado".to_string()
+        } else {
+            names.join(" | ")
+        };
+        let enum_summary = if enum_status == ERROR_NO_MORE_ITEMS {
+            format!(
+                "RegEnumValueW terminou com ERROR_NO_MORE_ITEMS; valores_enumerados={}",
+                names.len()
             )
         } else {
             format!(
-                "Registro Properties: RegGetValueW status=0x00000000; tipo=0x{value_type:08X}; bytes_lidos={size}; dados={raw}; não é REG_DWORD de 4 bytes; caminho={path}."
+                "RegEnumValueW interrompido com status=0x{:08X}; valores_enumerados={}",
+                enum_status as u32,
+                names.len()
             )
-        }
+        };
+        let close_status = unsafe { RegCloseKey(key) };
+
+        format!(
+            "Registro Properties: RegOpenKeyExW status=0x00000000; chave={path}; {value_diagnostic}; enumeração: {enum_summary}; alvo_encontrado_na_enumeração={target_present}; nomes=[{enumeration}]; RegCloseKey status=0x{:08X}.",
+            close_status as u32
+        )
     }
 
     fn audio_system_effects_disabled_observed(
