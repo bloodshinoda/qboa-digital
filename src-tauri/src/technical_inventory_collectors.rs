@@ -1027,7 +1027,7 @@ mod windows {
     }
 
     fn audio_system_effects_apo_instance_diagnostic() -> String {
-        use ::windows::core::{GUID, IUnknown};
+        use ::windows::core::{IUnknown, GUID};
         use ::windows::Win32::Foundation::PROPERTYKEY;
         use ::windows::Win32::System::Com::StructuredStorage::{
             PropVariantClear, PropVariantToUInt32,
@@ -1075,9 +1075,7 @@ mod windows {
                 unsafe { CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER) };
             let object = match activation {
                 Ok(object) => {
-                    diagnostics.push(format!(
-                        "{name}: CoCreateInstance HRESULT=0x00000000"
-                    ));
+                    diagnostics.push(format!("{name}: CoCreateInstance HRESULT=0x00000000"));
                     object
                 }
                 Err(error) => {
