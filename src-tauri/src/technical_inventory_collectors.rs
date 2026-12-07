@@ -1027,7 +1027,7 @@ mod windows {
     }
 
     fn audio_system_effects_apo_instance_diagnostic() -> String {
-        use ::windows::core::{IUnknown, GUID};
+        use ::windows::core::{Interface, IUnknown, GUID};
         use ::windows::Win32::Foundation::PROPERTYKEY;
         use ::windows::Win32::System::Com::StructuredStorage::{
             PropVariantClear, PropVariantToUInt32,
