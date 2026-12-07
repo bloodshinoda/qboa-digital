@@ -3353,6 +3353,8 @@ mod windows {
         }
 
         let problem_map = pnp_problem_map();
+        // Win32_PnPSignedDriver fornece o provedor associado à instância PnP.
+        let driver_map = pnp_driver_map();
 
         let result = (|| -> Result<Vec<GpuAdapterInfo>, String> {
             let locator: IWbemLocator =
@@ -3430,17 +3432,7 @@ mod windows {
                 let pnp = property_string(object, w!("PNPDeviceID"));
                 let device_id = pnp
                     .as_deref()
-                    .and_then(|id| {
-                        id.split('\\').find_map(|part| {
-                            let upper = part.to_ascii_uppercase();
-                            upper.strip_prefix("DEV_").map(|v| {
-                                v.chars()
-                                    .take_while(|c| c.is_ascii_hexdigit())
-                                    .collect::<String>()
-                            })
-                        })
-                    })
-                    .filter(|v| !v.is_empty())
+                    .and_then(pci_device_id)
                     .map(|v| observed(v, "WMI/Win32_VideoController", "PNPDeviceID", &started_at))
                     .unwrap_or_else(|| {
                         unavailable(
@@ -3498,17 +3490,35 @@ mod windows {
                     .unwrap_or_else(|| {
                         unavailable(&started_at, "O adaptador não informou PNPDeviceID.")
                     });
-                let driver_provider = property_string(object, w!("DriverProviderName"))
-                    .map(|v| {
+                let signed_driver = pnp
+                    .as_deref()
+                    .map(normalize_pnp_device_id)
+                    .and_then(|id| driver_map.get(&id));
+                let driver_provider = signed_driver
+                    .and_then(|fields| fields.0.clone())
+                    .map(|value| {
                         observed(
-                            v,
-                            "WMI/Win32_VideoController",
+                            value,
+                            "WMI/Win32_PnPSignedDriver",
                             "DriverProviderName",
                             &started_at,
                         )
                     })
+                    .or_else(|| {
+                        property_string(object, w!("DriverProviderName")).map(|value| {
+                            observed(
+                                value,
+                                "WMI/Win32_VideoController",
+                                "DriverProviderName",
+                                &started_at,
+                            )
+                        })
+                    })
                     .unwrap_or_else(|| {
-                        unavailable(&started_at, "O driver não informou o provedor.")
+                        unavailable(
+                            &started_at,
+                            "O provedor não foi informado por Win32_PnPSignedDriver nem Win32_VideoController.",
+                        )
                     });
                 let driver_version = property_string(object, w!("DriverVersion"))
                     .map(|v| observed(v, "WMI/Win32_VideoController", "DriverVersion", &started_at))
@@ -4178,6 +4188,16 @@ mod windows {
             .replace('#', r"\")
             .replace('/', r"\")
             .to_ascii_uppercase()
+    }
+
+    // Extrai o identificador PCI (DEV_xxxx) mesmo quando VEN_ e DEV_ estão
+    // no mesmo segmento do identificador PnP.
+    fn pci_device_id(value: &str) -> Option<String> {
+        normalize_pnp_device_id(value)
+            .split(['\\', '&'])
+            .find_map(|part| part.strip_prefix("DEV_"))
+            .map(|value| value.chars().take(4).collect::<String>())
+            .filter(|value| value.len() == 4 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
     }
 
     fn edid_serial(edid: &[u8]) -> Option<String> {
@@ -4881,6 +4901,19 @@ mod windows {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn extracts_pci_device_id_when_vendor_and_device_share_segment() {
+            assert_eq!(
+                pci_device_id(r"PCI\VEN_1002&DEV_1638&SUBSYS_16361002&REV_C9\4&12C9051D&0&0041"),
+                Some("1638".to_string())
+            );
+            assert_eq!(
+                pci_device_id(r"PCI\VEN_10DE&DEV_2684&SUBSYS_00000000\4&123"),
+                Some("2684".to_string())
+            );
+            assert_eq!(pci_device_id(r"USB\VID_1234&PID_5678\ABC"), None);
+        }
 
         #[test]
         fn normalizes_windows_11_iot_enterprise_ltsc_2024_legacy_product_name() {
