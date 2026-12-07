@@ -1235,6 +1235,10 @@ pub struct AudioDeviceInfo {
     pub is_default: Observed<bool>,
     pub state: Observed<String>,
     pub driver_version: Observed<String>,
+    /// Estado do driver conforme ConfigManagerErrorCode do dispositivo PnP.
+    pub driver_status: Observed<PnpDeviceState>,
+    /// Código nativo de problema do Gerenciador de Dispositivos (CM_PROB_*).
+    pub driver_problem_code: Observed<u32>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
