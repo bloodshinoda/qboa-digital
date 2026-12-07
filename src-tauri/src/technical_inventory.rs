@@ -785,6 +785,8 @@ pub struct GpuAdapterInfo {
     pub vendor: Observed<String>,
     pub device_id: Observed<String>,
     pub pnp_device_id: Observed<Sensitive<String>>,
+    pub driver_status: Observed<PnpDeviceState>,
+    pub driver_problem_code: Observed<u32>,
     pub adapter_kind: Observed<GpuAdapterKind>,
     pub driver_provider: Observed<String>,
     pub driver_version: Observed<String>,
