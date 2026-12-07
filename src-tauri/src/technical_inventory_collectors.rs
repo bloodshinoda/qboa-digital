@@ -873,8 +873,8 @@ mod windows {
                     Ok(effects_store) => {
                         if let Err(error) = clear_result {
                             return Err(format!(
-                                "PropVariantClear do parâmetro de ativação falhou (HRESULT=0x{:08X}): {error}"
-                                , error.code().0 as u32
+                                "PropVariantClear do parâmetro de ativação falhou (HRESULT=0x{:08X}): {error}",
+                                error.code().0 as u32
                             ));
                         }
                         unsafe { effects_store.OpenUserPropertyStore(STGM_READ.0) }.map_err(|error| {
@@ -898,7 +898,8 @@ mod windows {
                     return result;
                 }
 
-                let mut fallback = audio_system_effects_disabled_from_store(legacy_property_store, at);
+                let mut fallback =
+                    audio_system_effects_disabled_from_store(legacy_property_store, at);
                 let new_diagnostic = result.note.unwrap_or_else(|| {
                     "A leitura pelo contexto WMALFXGFXAPO não retornou valor disponível.".into()
                 });
