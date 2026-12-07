@@ -3352,6 +3352,8 @@ mod windows {
             ));
         }
 
+        let problem_map = pnp_problem_map();
+
         let result = (|| -> Result<Vec<GpuAdapterInfo>, String> {
             let locator: IWbemLocator =
                 unsafe { CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER) }
@@ -3448,6 +3450,41 @@ mod windows {
                             "Device ID não pôde ser extraído do identificador PnP.",
                         )
                     });
+                let pnp_problem_code = pnp
+                    .as_deref()
+                    .map(normalize_pnp_device_id)
+                    .and_then(|id| problem_map.get(&id).copied())
+                    .flatten();
+                let driver_status = pnp_device_state(pnp_problem_code)
+                    .map(|value| {
+                        observed(
+                            value,
+                            "WMI/Win32_PnPEntity",
+                            "ConfigManagerErrorCode",
+                            &started_at,
+                        )
+                    })
+                    .unwrap_or_else(|| {
+                        unavailable(
+                            &started_at,
+                            "O Windows não forneceu código PnP para a instância do adaptador gráfico.",
+                        )
+                    });
+                let driver_problem_code = pnp_problem_code
+                    .map(|value| {
+                        observed(
+                            value,
+                            "WMI/Win32_PnPEntity",
+                            "ConfigManagerErrorCode",
+                            &started_at,
+                        )
+                    })
+                    .unwrap_or_else(|| {
+                        unavailable(
+                            &started_at,
+                            "Código de problema PnP indisponível para o adaptador gráfico.",
+                        )
+                    });
                 let pnp_device_id = pnp
                     .map(|value| {
                         observed(
@@ -3497,6 +3534,8 @@ mod windows {
                     vendor,
                     device_id,
                     pnp_device_id,
+                    driver_status,
+                    driver_problem_code,
                     adapter_kind: unavailable(
                         &started_at,
                         "Classificação integrada/dedicada/virtual ficará para uma etapa posterior.",
