@@ -3520,6 +3520,227 @@ mod windows {
         ]
     }
 
+    fn dxgi_luid_bytes(low_part: u32, high_part: i32) -> [u8; 8] {
+        let mut bytes = [0u8; 8];
+        bytes[..4].copy_from_slice(&low_part.to_le_bytes());
+        bytes[4..].copy_from_slice(&high_part.to_le_bytes());
+        bytes
+    }
+
+    fn vulkan_api_version(version: u32) -> String {
+        let major = version >> 22;
+        let minor = (version >> 12) & 0x3ff;
+        let patch = version & 0xfff;
+        format!("{major}.{minor}.{patch}")
+    }
+
+    fn query_vulkan_capabilities(expected_luid: [u8; 8], at: &str) -> GraphicsApiInfo {
+        #[repr(C)]
+        struct VkApplicationInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            application_name: *const i8,
+            application_version: u32,
+            engine_name: *const i8,
+            engine_version: u32,
+            api_version: u32,
+        }
+
+        #[repr(C)]
+        struct VkInstanceCreateInfo {
+            s_type: i32,
+            p_next: *const c_void,
+            flags: u32,
+            application_info: *const VkApplicationInfo,
+            enabled_layer_count: u32,
+            enabled_layer_names: *const *const i8,
+            enabled_extension_count: u32,
+            enabled_extension_names: *const *const i8,
+        }
+
+        #[repr(C)]
+        struct VkPhysicalDeviceIdProperties {
+            s_type: i32,
+            p_next: *mut c_void,
+            device_uuid: [u8; 16],
+            driver_uuid: [u8; 16],
+            device_luid: [u8; 8],
+            device_node_mask: u32,
+            device_luid_valid: u32,
+        }
+
+        #[repr(C)]
+        struct VkPhysicalDeviceProperties2 {
+            s_type: i32,
+            p_next: *mut c_void,
+            // VkPhysicalDeviceProperties is larger than 824 bytes on supported
+            // Windows targets. Keep an aligned opaque buffer; apiVersion is its
+            // first u32 member, as specified by Vulkan.
+            properties: [u64; 128],
+        }
+
+        type VkGetInstanceProcAddr =
+            unsafe extern "system" fn(*mut c_void, *const i8) -> *mut c_void;
+        type VkCreateInstance =
+            unsafe extern "system" fn(*const VkInstanceCreateInfo, *const c_void, *mut *mut c_void) -> i32;
+        type VkDestroyInstance = unsafe extern "system" fn(*mut c_void, *const c_void);
+        type VkEnumeratePhysicalDevices =
+            unsafe extern "system" fn(*mut c_void, *mut u32, *mut *mut c_void) -> i32;
+        type VkGetPhysicalDeviceProperties2 =
+            unsafe extern "system" fn(*mut c_void, *mut VkPhysicalDeviceProperties2);
+
+        let unavailable_api = |reason: &str| GraphicsApiInfo {
+            api: "vulkan".into(),
+            version: unavailable(at, reason),
+            feature_level: not_applicable(at, "Vulkan não utiliza feature level Direct3D."),
+        };
+
+        let module = unsafe { LoadLibraryW(wide("vulkan-1.dll").as_ptr()) };
+        if module == 0 {
+            return unavailable_api("O loader Vulkan (vulkan-1.dll) não está disponível.");
+        }
+
+        let result = (|| -> Result<String, String> {
+            let get_instance_proc_addr = unsafe {
+                get_proc_address(module, b"vkGetInstanceProcAddr\0".as_ptr())
+            };
+            if get_instance_proc_addr.is_null() {
+                return Err("vkGetInstanceProcAddr não está exportada pelo loader Vulkan.".into());
+            }
+            let get_proc_addr: VkGetInstanceProcAddr =
+                unsafe { std::mem::transmute(get_instance_proc_addr) };
+            let create_instance_ptr = unsafe {
+                get_proc_addr(ptr::null_mut(), b"vkCreateInstance\0".as_ptr().cast())
+            };
+            if create_instance_ptr.is_null() {
+                return Err("vkCreateInstance não está disponível.".into());
+            }
+            let create_instance: VkCreateInstance = unsafe { std::mem::transmute(create_instance_ptr) };
+
+            let app_name = b"QBoa Digital\0";
+            let app_info = VkApplicationInfo {
+                s_type: 0,
+                p_next: ptr::null(),
+                application_name: app_name.as_ptr().cast(),
+                application_version: 1,
+                engine_name: app_name.as_ptr().cast(),
+                engine_version: 1,
+                api_version: (1 << 22) | (1 << 12), // Vulkan 1.1
+            };
+            let create_info = VkInstanceCreateInfo {
+                s_type: 1,
+                p_next: ptr::null(),
+                flags: 0,
+                application_info: &app_info,
+                enabled_layer_count: 0,
+                enabled_layer_names: ptr::null(),
+                enabled_extension_count: 0,
+                enabled_extension_names: ptr::null(),
+            };
+            let mut instance = ptr::null_mut();
+            let status = unsafe { create_instance(&create_info, ptr::null(), &mut instance) };
+            if status != 0 || instance.is_null() {
+                return Err(format!("vkCreateInstance falhou (VkResult {status})."));
+            }
+
+            let destroy_ptr = unsafe {
+                get_proc_addr(instance, b"vkDestroyInstance\0".as_ptr().cast())
+            };
+            let enumerate_ptr = unsafe {
+                get_proc_addr(instance, b"vkEnumeratePhysicalDevices\0".as_ptr().cast())
+            };
+            let properties2_ptr = unsafe {
+                get_proc_addr(instance, b"vkGetPhysicalDeviceProperties2\0".as_ptr().cast())
+            };
+            if destroy_ptr.is_null() || enumerate_ptr.is_null() || properties2_ptr.is_null() {
+                if !destroy_ptr.is_null() {
+                    let destroy: VkDestroyInstance = unsafe { std::mem::transmute(destroy_ptr) };
+                    unsafe { destroy(instance, ptr::null()) };
+                }
+                return Err("O loader não expôs todas as funções Vulkan 1.1 necessárias.".into());
+            }
+            let destroy: VkDestroyInstance = unsafe { std::mem::transmute(destroy_ptr) };
+            let enumerate: VkEnumeratePhysicalDevices = unsafe { std::mem::transmute(enumerate_ptr) };
+            let get_properties2: VkGetPhysicalDeviceProperties2 =
+                unsafe { std::mem::transmute(properties2_ptr) };
+
+            let mut count = 0u32;
+            let status = unsafe { enumerate(instance, &mut count, ptr::null_mut()) };
+            if status != 0 || count == 0 {
+                unsafe { destroy(instance, ptr::null()) };
+                return Err(if status != 0 {
+                    format!("vkEnumeratePhysicalDevices falhou (VkResult {status}).")
+                } else {
+                    "O Vulkan não enumerou dispositivos físicos.".into()
+                });
+            }
+            let mut devices = vec![ptr::null_mut(); count as usize];
+            let status = unsafe { enumerate(instance, &mut count, devices.as_mut_ptr()) };
+            if status != 0 {
+                unsafe { destroy(instance, ptr::null()) };
+                return Err(format!("A enumeração Vulkan falhou (VkResult {status})."));
+            }
+            devices.truncate(count as usize);
+
+            let mut matched_version = None;
+            let mut ambiguous = false;
+            for device in devices {
+                let mut id = VkPhysicalDeviceIdProperties {
+                    s_type: 1_000_071_004,
+                    p_next: ptr::null_mut(),
+                    device_uuid: [0; 16],
+                    driver_uuid: [0; 16],
+                    device_luid: [0; 8],
+                    device_node_mask: 0,
+                    device_luid_valid: 0,
+                };
+                let mut properties = VkPhysicalDeviceProperties2 {
+                    s_type: 1_000_059_001,
+                    p_next: (&mut id as *mut VkPhysicalDeviceIdProperties).cast(),
+                    properties: [0; 128],
+                };
+                unsafe { get_properties2(device, &mut properties) };
+                if id.device_luid_valid != 0 && id.device_luid == expected_luid {
+                    if matched_version.is_some() {
+                        ambiguous = true;
+                        break;
+                    }
+                    let version = unsafe {
+                        *(properties.properties.as_ptr().cast::<u32>())
+                    };
+                    matched_version = Some(version);
+                }
+            }
+            unsafe { destroy(instance, ptr::null()) };
+
+            if ambiguous {
+                return Err("Mais de um dispositivo Vulkan corresponde ao LUID do adaptador DXGI.".into());
+            }
+            let version = matched_version.ok_or_else(|| {
+                "Nenhum dispositivo Vulkan pôde ser associado ao adaptador DXGI pelo LUID válido.".to_string()
+            })?;
+            if version >> 22 < 1 {
+                return Err("O dispositivo associado não informou uma versão Vulkan válida.".into());
+            }
+            Ok(vulkan_api_version(version))
+        })();
+
+        unsafe { FreeLibrary(module) };
+        match result {
+            Ok(version) => GraphicsApiInfo {
+                api: "vulkan".into(),
+                version: observed(
+                    version,
+                    "Vulkan / vkGetPhysicalDeviceProperties2",
+                    "VkPhysicalDeviceProperties.apiVersion (associação por VkPhysicalDeviceIDProperties.deviceLUID)",
+                    at,
+                ),
+                feature_level: not_applicable(at, "Vulkan não utiliza feature level Direct3D."),
+            },
+            Err(reason) => unavailable_api(&reason),
+        }
+    }
+
     fn inspect_gpu_adapter(pnp_device_id: &str) -> Result<GpuAdapterDetails, String> {
         use ::windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
         use ::windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
@@ -3666,7 +3887,10 @@ mod windows {
         let adapter = matching_adapter.ok_or_else(|| {
             "Adaptador DXGI correspondente não permaneceu disponível.".to_string()
         })?;
-        let graphics_apis = query_d3d_capabilities(&adapter, &now_utc().unwrap_or_default());
+        let collected_at = now_utc().unwrap_or_default();
+        let mut graphics_apis = query_d3d_capabilities(&adapter, &collected_at);
+        let expected_luid = dxgi_luid_bytes(adapter_luid.low_part, adapter_luid.high_part);
+        graphics_apis.push(query_vulkan_capabilities(expected_luid, &collected_at));
         let mut active_outputs = 0u32;
         let mut is_primary = false;
         for index in 0..64 {
@@ -5369,6 +5593,19 @@ mod windows {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn serializes_dxgi_luid_in_windows_byte_order() {
+            assert_eq!(
+                dxgi_luid_bytes(0x12345678, 0x10203040),
+                [0x78, 0x56, 0x34, 0x12, 0x40, 0x30, 0x20, 0x10]
+            );
+        }
+
+        #[test]
+        fn decodes_vulkan_api_version_components() {
+            assert_eq!(vulkan_api_version((1 << 22) | (3 << 12) | 280), "1.3.280");
+        }
 
         #[test]
         fn classifies_gpu_adapter_from_d3dkmt_type_flags() {
