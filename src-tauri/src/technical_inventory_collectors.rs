@@ -3581,8 +3581,11 @@ mod windows {
 
         type VkGetInstanceProcAddr =
             unsafe extern "system" fn(*mut c_void, *const i8) -> *mut c_void;
-        type VkCreateInstance =
-            unsafe extern "system" fn(*const VkInstanceCreateInfo, *const c_void, *mut *mut c_void) -> i32;
+        type VkCreateInstance = unsafe extern "system" fn(
+            *const VkInstanceCreateInfo,
+            *const c_void,
+            *mut *mut c_void,
+        ) -> i32;
         type VkDestroyInstance = unsafe extern "system" fn(*mut c_void, *const c_void);
         type VkEnumeratePhysicalDevices =
             unsafe extern "system" fn(*mut c_void, *mut u32, *mut *mut c_void) -> i32;
@@ -3601,21 +3604,20 @@ mod windows {
         }
 
         let result = (|| -> Result<String, String> {
-            let get_instance_proc_addr = unsafe {
-                get_proc_address(module, b"vkGetInstanceProcAddr\0".as_ptr())
-            };
+            let get_instance_proc_addr =
+                unsafe { get_proc_address(module, b"vkGetInstanceProcAddr\0".as_ptr()) };
             if get_instance_proc_addr.is_null() {
                 return Err("vkGetInstanceProcAddr não está exportada pelo loader Vulkan.".into());
             }
             let get_proc_addr: VkGetInstanceProcAddr =
                 unsafe { std::mem::transmute(get_instance_proc_addr) };
-            let create_instance_ptr = unsafe {
-                get_proc_addr(ptr::null_mut(), b"vkCreateInstance\0".as_ptr().cast())
-            };
+            let create_instance_ptr =
+                unsafe { get_proc_addr(ptr::null_mut(), b"vkCreateInstance\0".as_ptr().cast()) };
             if create_instance_ptr.is_null() {
                 return Err("vkCreateInstance não está disponível.".into());
             }
-            let create_instance: VkCreateInstance = unsafe { std::mem::transmute(create_instance_ptr) };
+            let create_instance: VkCreateInstance =
+                unsafe { std::mem::transmute(create_instance_ptr) };
 
             let app_name = b"QBoa Digital\0";
             let app_info = VkApplicationInfo {
@@ -3643,14 +3645,15 @@ mod windows {
                 return Err(format!("vkCreateInstance falhou (VkResult {status})."));
             }
 
-            let destroy_ptr = unsafe {
-                get_proc_addr(instance, b"vkDestroyInstance\0".as_ptr().cast())
-            };
-            let enumerate_ptr = unsafe {
-                get_proc_addr(instance, b"vkEnumeratePhysicalDevices\0".as_ptr().cast())
-            };
+            let destroy_ptr =
+                unsafe { get_proc_addr(instance, b"vkDestroyInstance\0".as_ptr().cast()) };
+            let enumerate_ptr =
+                unsafe { get_proc_addr(instance, b"vkEnumeratePhysicalDevices\0".as_ptr().cast()) };
             let properties2_ptr = unsafe {
-                get_proc_addr(instance, b"vkGetPhysicalDeviceProperties2\0".as_ptr().cast())
+                get_proc_addr(
+                    instance,
+                    b"vkGetPhysicalDeviceProperties2\0".as_ptr().cast(),
+                )
             };
             if destroy_ptr.is_null() || enumerate_ptr.is_null() || properties2_ptr.is_null() {
                 if !destroy_ptr.is_null() {
@@ -3660,7 +3663,8 @@ mod windows {
                 return Err("O loader não expôs todas as funções Vulkan 1.1 necessárias.".into());
             }
             let destroy: VkDestroyInstance = unsafe { std::mem::transmute(destroy_ptr) };
-            let enumerate: VkEnumeratePhysicalDevices = unsafe { std::mem::transmute(enumerate_ptr) };
+            let enumerate: VkEnumeratePhysicalDevices =
+                unsafe { std::mem::transmute(enumerate_ptr) };
             let get_properties2: VkGetPhysicalDeviceProperties2 =
                 unsafe { std::mem::transmute(properties2_ptr) };
 
@@ -3705,22 +3709,24 @@ mod windows {
                         ambiguous = true;
                         break;
                     }
-                    let version = unsafe {
-                        *(properties.properties.as_ptr().cast::<u32>())
-                    };
+                    let version = unsafe { *(properties.properties.as_ptr().cast::<u32>()) };
                     matched_version = Some(version);
                 }
             }
             unsafe { destroy(instance, ptr::null()) };
 
             if ambiguous {
-                return Err("Mais de um dispositivo Vulkan corresponde ao LUID do adaptador DXGI.".into());
+                return Err(
+                    "Mais de um dispositivo Vulkan corresponde ao LUID do adaptador DXGI.".into(),
+                );
             }
             let version = matched_version.ok_or_else(|| {
                 "Nenhum dispositivo Vulkan pôde ser associado ao adaptador DXGI pelo LUID válido.".to_string()
             })?;
             if version >> 22 < 1 {
-                return Err("O dispositivo associado não informou uma versão Vulkan válida.".into());
+                return Err(
+                    "O dispositivo associado não informou uma versão Vulkan válida.".into(),
+                );
             }
             Ok(vulkan_api_version(version))
         })();
