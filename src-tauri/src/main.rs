@@ -228,12 +228,44 @@ fn emit_event<R: Runtime>(
 }
 
 fn decode_process_output(bytes: &[u8]) -> String {
+    // Algumas ferramentas do Windows escrevem UTF-16LE diretamente no pipe.
+    // Esses bytes também podem ser aceitos como UTF-8 válido por conter NULs,
+    // o que aparecia no registro como caracteres separados e acentos quebrados.
+    let pairs = bytes.chunks_exact(2);
+    let pair_count = pairs.len();
+    if pair_count >= 4 {
+        let mut little_endian_zeroes = 0usize;
+        let mut big_endian_zeroes = 0usize;
+        for pair in bytes.chunks_exact(2) {
+            little_endian_zeroes += usize::from(pair[1] == 0);
+            big_endian_zeroes += usize::from(pair[0] == 0);
+        }
+        if little_endian_zeroes * 4 >= pair_count * 3
+            && big_endian_zeroes * 4 <= pair_count
+        {
+            let wide = bytes
+                .chunks_exact(2)
+                .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+                .collect::<Vec<_>>();
+            return String::from_utf16_lossy(&wide);
+        }
+        if big_endian_zeroes * 4 >= pair_count * 3
+            && little_endian_zeroes * 4 <= pair_count
+        {
+            let wide = bytes
+                .chunks_exact(2)
+                .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+                .collect::<Vec<_>>();
+            return String::from_utf16_lossy(&wide);
+        }
+    }
+
     if let Ok(text) = std::str::from_utf8(bytes) {
         return text.to_string();
     }
     #[cfg(target_os = "windows")]
     {
-        // DISM e ferramentas antigas podem emitir a página OEM do Windows, não UTF-8.
+        // DISM e ferramentas antigas também podem emitir a página OEM do Windows.
         #[link(name = "kernel32")]
         unsafe extern "system" {
             fn MultiByteToWideChar(
@@ -287,6 +319,7 @@ fn forward_output<R: Read + Send + 'static>(
         let mut chunk = [0u8; 4096];
         let mut line = Vec::new();
         let mut previous_was_cr = false;
+        let mut skip_utf16_newline_null = false;
         loop {
             match reader.read(&mut chunk) {
                 Ok(0) => {
@@ -298,9 +331,20 @@ fn forward_output<R: Read + Send + 'static>(
                 }
                 Ok(count) => {
                     for byte in &chunk[..count] {
+                        if skip_utf16_newline_null {
+                            skip_utf16_newline_null = false;
+                            if *byte == 0 {
+                                continue;
+                            }
+                        }
+                        if previous_was_cr && *byte == 0 {
+                            // O NUL seguinte ao CR faz parte do terminador UTF-16LE.
+                            continue;
+                        }
                         if *byte == b'\r' || *byte == b'\n' {
                             if *byte == b'\n' && previous_was_cr {
                                 previous_was_cr = false;
+                                skip_utf16_newline_null = true;
                                 continue;
                             }
                             let text = decode_process_output(&line);
