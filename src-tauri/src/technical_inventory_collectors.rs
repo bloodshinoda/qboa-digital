@@ -3509,8 +3509,8 @@ mod windows {
         vec![
             GraphicsApiInfo {
                 api: "direct3d_11".into(),
-                version: d3d11.version,
-                feature_level: d3d11.feature_level,
+                version: d3d11_version,
+                feature_level: d3d11_feature_level,
             },
             GraphicsApiInfo {
                 api: "direct3d_12".into(),
