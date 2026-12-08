@@ -3480,8 +3480,9 @@ mod windows {
             ));
         }
 
-        let adapter = matching_adapter
-            .ok_or_else(|| "Adaptador DXGI correspondente não permaneceu disponível.".to_string())?;
+        let adapter = matching_adapter.ok_or_else(|| {
+            "Adaptador DXGI correspondente não permaneceu disponível.".to_string()
+        })?;
         let mut active_outputs = 0u32;
         let mut is_primary = false;
         for index in 0..64 {
@@ -3807,23 +3808,71 @@ mod windows {
                     dedicated_memory_bytes: adapter_details
                         .as_ref()
                         .and_then(|details| details.as_ref().ok())
-                        .map(|details| observed(details.dedicated_memory_bytes, "DXGI/IDXGIAdapter1", "DXGI_ADAPTER_DESC1.DedicatedVideoMemory", &started_at))
-                        .unwrap_or_else(|| unavailable(&started_at, "Memória dedicada indisponível pela enumeração DXGI.")),
+                        .map(|details| {
+                            observed(
+                                details.dedicated_memory_bytes,
+                                "DXGI/IDXGIAdapter1",
+                                "DXGI_ADAPTER_DESC1.DedicatedVideoMemory",
+                                &started_at,
+                            )
+                        })
+                        .unwrap_or_else(|| {
+                            unavailable(
+                                &started_at,
+                                "Memória dedicada indisponível pela enumeração DXGI.",
+                            )
+                        }),
                     shared_memory_bytes: adapter_details
                         .as_ref()
                         .and_then(|details| details.as_ref().ok())
-                        .map(|details| observed(details.shared_memory_bytes, "DXGI/IDXGIAdapter1", "DXGI_ADAPTER_DESC1.SharedSystemMemory", &started_at))
-                        .unwrap_or_else(|| unavailable(&started_at, "Memória compartilhada indisponível pela enumeração DXGI.")),
+                        .map(|details| {
+                            observed(
+                                details.shared_memory_bytes,
+                                "DXGI/IDXGIAdapter1",
+                                "DXGI_ADAPTER_DESC1.SharedSystemMemory",
+                                &started_at,
+                            )
+                        })
+                        .unwrap_or_else(|| {
+                            unavailable(
+                                &started_at,
+                                "Memória compartilhada indisponível pela enumeração DXGI.",
+                            )
+                        }),
                     is_primary: adapter_details
                         .as_ref()
                         .and_then(|details| details.as_ref().ok())
-                        .map(|details| observed(details.is_primary, "DXGI/IDXGIOutput + GetMonitorInfoW", "MONITORINFOF_PRIMARY", &started_at))
-                        .unwrap_or_else(|| unavailable(&started_at, "Adaptador primário indisponível pela enumeração DXGI.")),
+                        .map(|details| {
+                            observed(
+                                details.is_primary,
+                                "DXGI/IDXGIOutput + GetMonitorInfoW",
+                                "MONITORINFOF_PRIMARY",
+                                &started_at,
+                            )
+                        })
+                        .unwrap_or_else(|| {
+                            unavailable(
+                                &started_at,
+                                "Adaptador primário indisponível pela enumeração DXGI.",
+                            )
+                        }),
                     active_outputs: adapter_details
                         .as_ref()
                         .and_then(|details| details.as_ref().ok())
-                        .map(|details| observed(details.active_outputs, "DXGI/IDXGIAdapter1::EnumOutputs", "DXGI_OUTPUT_DESC.AttachedToDesktop", &started_at))
-                        .unwrap_or_else(|| unavailable(&started_at, "Saídas ativas indisponíveis pela enumeração DXGI.")),
+                        .map(|details| {
+                            observed(
+                                details.active_outputs,
+                                "DXGI/IDXGIAdapter1::EnumOutputs",
+                                "DXGI_OUTPUT_DESC.AttachedToDesktop",
+                                &started_at,
+                            )
+                        })
+                        .unwrap_or_else(|| {
+                            unavailable(
+                                &started_at,
+                                "Saídas ativas indisponíveis pela enumeração DXGI.",
+                            )
+                        }),
                 });
             }
             Ok(adapters)
