@@ -110,6 +110,7 @@ mod windows {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetSystemTimeAsFileTime(time: *mut FileTime);
+        fn GetModuleHandleW(module_name: *const u16) -> isize;
         fn FileTimeToSystemTime(time: *const FileTime, system_time: *mut SystemTime) -> i32;
         fn GetNativeSystemInfo(info: *mut SystemInfo);
         fn GlobalMemoryStatusEx(status: *mut MemoryStatusEx) -> i32;
@@ -3511,11 +3512,13 @@ mod windows {
                 api: "direct3d_11".into(),
                 version: d3d11_version,
                 feature_level: d3d11_feature_level,
+                extensions: Vec::new(),
             },
             GraphicsApiInfo {
                 api: "direct3d_12".into(),
                 version: d3d12_version,
                 feature_level: d3d12,
+                extensions: Vec::new(),
             },
         ]
     }
@@ -3596,6 +3599,7 @@ mod windows {
             api: "vulkan".into(),
             version: unavailable(at, reason),
             feature_level: not_applicable(at, "Vulkan não utiliza feature level Direct3D."),
+            extensions: Vec::new(),
         };
 
         let module = unsafe { LoadLibraryW(wide("vulkan-1.dll").as_ptr()) };
@@ -3742,8 +3746,264 @@ mod windows {
                     at,
                 ),
                 feature_level: not_applicable(at, "Vulkan não utiliza feature level Direct3D."),
+                extensions: Vec::new(),
             },
             Err(reason) => unavailable_api(&reason),
+        }
+    }
+
+    #[derive(Debug)]
+    struct OpenGlProbe {
+        vendor: String,
+        renderer: String,
+        version: String,
+        extensions: Vec<String>,
+    }
+
+    fn normalize_graphics_name(value: &str) -> String {
+        value
+            .chars()
+            .filter(|character| character.is_ascii_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    }
+
+    fn query_opengl_default_context() -> Result<OpenGlProbe, String> {
+        use std::ffi::CStr;
+
+        type WndProc = unsafe extern "system" fn(isize, u32, usize, isize) -> isize;
+        #[repr(C)]
+        struct WndClassW {
+            style: u32,
+            wnd_proc: Option<WndProc>,
+            class_extra: i32,
+            window_extra: i32,
+            instance: isize,
+            icon: isize,
+            cursor: isize,
+            background: isize,
+            menu_name: *const u16,
+            class_name: *const u16,
+        }
+        #[repr(C)]
+        struct PixelFormatDescriptor {
+            size: u16, version: u16, flags: u32, pixel_type: u8,
+            color_bits: u8, red_bits: u8, red_shift: u8, green_bits: u8,
+            green_shift: u8, blue_bits: u8, blue_shift: u8, alpha_bits: u8,
+            alpha_shift: u8, accum_bits: u8, accum_red_bits: u8,
+            accum_green_bits: u8, accum_blue_bits: u8, accum_alpha_bits: u8,
+            depth_bits: u8, stencil_bits: u8, aux_buffers: u8,
+            layer_type: u8, reserved: u8, layer_mask: u32,
+            visible_mask: u32, damage_mask: u32,
+        }
+
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn RegisterClassW(class: *const WndClassW) -> u16;
+            fn UnregisterClassW(class_name: *const u16, instance: isize) -> i32;
+            fn CreateWindowExW(ex_style: u32, class_name: *const u16, window_name: *const u16,
+                style: u32, x: i32, y: i32, width: i32, height: i32,
+                parent: isize, menu: isize, instance: isize, parameter: *const c_void) -> isize;
+            fn DefWindowProcW(window: isize, message: u32, wparam: usize, lparam: isize) -> isize;
+            fn DestroyWindow(window: isize) -> i32;
+        }
+        #[link(name = "gdi32")]
+        unsafe extern "system" {
+            fn GetDC(window: isize) -> isize;
+            fn ReleaseDC(window: isize, dc: isize) -> i32;
+            fn ChoosePixelFormat(dc: isize, descriptor: *const PixelFormatDescriptor) -> i32;
+            fn SetPixelFormat(dc: isize, format: i32, descriptor: *const PixelFormatDescriptor) -> i32;
+        }
+        #[link(name = "opengl32")]
+        unsafe extern "system" {
+            fn wglCreateContext(dc: isize) -> isize;
+            fn wglMakeCurrent(dc: isize, context: isize) -> i32;
+            fn wglDeleteContext(context: isize) -> i32;
+            fn glGetString(name: u32) -> *const u8;
+        }
+
+        unsafe extern "system" fn window_proc(
+            window: isize, message: u32, wparam: usize, lparam: isize,
+        ) -> isize {
+            unsafe { DefWindowProcW(window, message, wparam, lparam) }
+        }
+
+        const CLASS_NAME: &[u16] = &[
+            81, 66, 111, 97, 79, 112, 101, 110, 71, 76, 80, 114, 111, 98, 101, 0,
+        ];
+        const GL_VENDOR: u32 = 0x1F00;
+        const GL_RENDERER: u32 = 0x1F01;
+        const GL_VERSION: u32 = 0x1F02;
+        const GL_EXTENSIONS: u32 = 0x1F03;
+
+        let instance = unsafe { GetModuleHandleW(ptr::null()) };
+        if instance == 0 {
+            return Err("GetModuleHandleW não retornou o módulo do processo.".into());
+        }
+        let class = WndClassW {
+            style: 0x0020, // CS_OWNDC
+            wnd_proc: Some(window_proc),
+            class_extra: 0,
+            window_extra: 0,
+            instance,
+            icon: 0,
+            cursor: 0,
+            background: 0,
+            menu_name: ptr::null(),
+            class_name: CLASS_NAME.as_ptr(),
+        };
+        if unsafe { RegisterClassW(&class) } == 0 {
+            return Err("RegisterClassW falhou ao preparar o contexto OpenGL temporário.".into());
+        }
+
+        let result = (|| -> Result<OpenGlProbe, String> {
+            let window = unsafe {
+                CreateWindowExW(
+                    0, CLASS_NAME.as_ptr(), CLASS_NAME.as_ptr(), 0,
+                    0, 0, 1, 1, 0, 0, instance, ptr::null(),
+                )
+            };
+            if window == 0 {
+                return Err("CreateWindowExW falhou ao criar a janela OpenGL oculta.".into());
+            }
+            let result = (|| -> Result<OpenGlProbe, String> {
+                let dc = unsafe { GetDC(window) };
+                if dc == 0 {
+                    return Err("GetDC falhou para a janela OpenGL temporária.".into());
+                }
+                let result = (|| -> Result<OpenGlProbe, String> {
+                    let descriptor = PixelFormatDescriptor {
+                        size: std::mem::size_of::<PixelFormatDescriptor>() as u16,
+                        version: 1,
+                        flags: 0x00000004 | 0x00000020, // PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL
+                        pixel_type: 0,
+                        color_bits: 24,
+                        red_bits: 0, red_shift: 0, green_bits: 0, green_shift: 0,
+                        blue_bits: 0, blue_shift: 0, alpha_bits: 0, alpha_shift: 0,
+                        accum_bits: 0, accum_red_bits: 0, accum_green_bits: 0,
+                        accum_blue_bits: 0, accum_alpha_bits: 0,
+                        depth_bits: 24, stencil_bits: 8, aux_buffers: 0,
+                        layer_type: 0, reserved: 0, layer_mask: 0,
+                        visible_mask: 0, damage_mask: 0,
+                    };
+                    let format = unsafe { ChoosePixelFormat(dc, &descriptor) };
+                    if format == 0 || unsafe { SetPixelFormat(dc, format, &descriptor) } == 0 {
+                        return Err("Não foi possível configurar o formato de pixel OpenGL.".into());
+                    }
+                    let context = unsafe { wglCreateContext(dc) };
+                    if context == 0 {
+                        return Err("wglCreateContext falhou; o driver não criou um contexto OpenGL.".into());
+                    }
+                    let current = unsafe { wglMakeCurrent(dc, context) };
+                    if current == 0 {
+                        unsafe { wglDeleteContext(context) };
+                        return Err("wglMakeCurrent falhou ao ativar o contexto OpenGL.".into());
+                    }
+                    let read_string = |token| -> Result<String, String> {
+                        let value = unsafe { glGetString(token) };
+                        if value.is_null() {
+                            return Err(format!("glGetString(0x{token:04X}) não retornou dados."));
+                        }
+                        let text = unsafe { CStr::from_ptr(value.cast()) }
+                            .to_string_lossy().trim().to_string();
+                        if text.is_empty() {
+                            Err(format!("glGetString(0x{token:04X}) retornou texto vazio."))
+                        } else {
+                            Ok(text)
+                        }
+                    };
+                    let probe = (|| -> Result<OpenGlProbe, String> {
+                        let vendor = read_string(GL_VENDOR)?;
+                        let renderer = read_string(GL_RENDERER)?;
+                        let version = read_string(GL_VERSION)?;
+                        let extensions = read_string(GL_EXTENSIONS)
+                            .unwrap_or_default()
+                            .split_ascii_whitespace()
+                            .map(str::to_string)
+                            .collect::<Vec<_>>();
+                        Ok(OpenGlProbe { vendor, renderer, version, extensions })
+                    })();
+                    unsafe {
+                        wglMakeCurrent(0, 0);
+                        wglDeleteContext(context);
+                    }
+                    probe
+                })();
+                unsafe { ReleaseDC(window, dc) };
+                result
+            })();
+            unsafe { DestroyWindow(window) };
+            result
+        })();
+        unsafe { UnregisterClassW(CLASS_NAME.as_ptr(), instance) };
+        result
+    }
+
+    fn associate_opengl_with_adapters(adapters: &mut [GpuAdapterInfo], at: &str) -> bool {
+        let probe = match query_opengl_default_context() {
+            Ok(probe) => probe,
+            Err(reason) => {
+                for adapter in adapters.iter_mut() {
+                    if adapter.adapter_kind.value != Some(GpuAdapterKind::Virtual) {
+                        adapter.graphics_apis.push(GraphicsApiInfo {
+                            api: "opengl".into(),
+                            version: unavailable(at, &reason),
+                            feature_level: not_applicable(at, "OpenGL não utiliza feature level Direct3D."),
+                            extensions: Vec::new(),
+                        });
+                    }
+                }
+                return false;
+            }
+        };
+        let renderer = normalize_graphics_name(&probe.renderer);
+        let matches = adapters.iter().enumerate().filter_map(|(index, adapter)| {
+            let name = adapter.name.value.as_deref()?;
+            let normalized = normalize_graphics_name(name);
+            (normalized.len() >= 8
+                && (renderer == normalized
+                    || renderer.contains(&normalized)
+                    || normalized.contains(&renderer)))
+                .then_some(index)
+        }).collect::<Vec<_>>();
+
+        if matches.len() == 1 {
+            let matched = matches[0];
+            adapters[matched].graphics_apis.push(GraphicsApiInfo {
+                api: "opengl".into(),
+                version: observed(
+                    probe.version,
+                    "OpenGL / WGL + glGetString",
+                    "GL_VERSION (associação por correspondência única de GL_RENDERER com o nome do adaptador)",
+                    at,
+                ),
+                feature_level: not_applicable(at, "OpenGL não utiliza feature level Direct3D."),
+                extensions: probe.extensions,
+            });
+            true
+        } else {
+            let reason = if matches.is_empty() {
+                format!(
+                    "O contexto WGL informou renderer '{}' (fabricante '{}'), mas ele não correspondeu de forma inequívoca ao nome de nenhum adaptador listado.",
+                    probe.renderer, probe.vendor
+                )
+            } else {
+                format!(
+                    "O renderer OpenGL '{}' corresponde a mais de um adaptador; associação ambígua.",
+                    probe.renderer
+                )
+            };
+            for adapter in adapters.iter_mut() {
+                if adapter.adapter_kind.value != Some(GpuAdapterKind::Virtual) {
+                    adapter.graphics_apis.push(GraphicsApiInfo {
+                        api: "opengl".into(),
+                        version: unavailable(at, &reason),
+                        feature_level: not_applicable(at, "OpenGL não utiliza feature level Direct3D."),
+                        extensions: Vec::new(),
+                    });
+                }
+            }
+            false
         }
     }
 
@@ -4271,10 +4531,11 @@ mod windows {
         if initialized_here {
             unsafe { CoUninitialize() };
         }
-        let adapters = result?;
+        let mut adapters = result?;
         if adapters.is_empty() {
             return Err("WMI não retornou adaptadores em Win32_VideoController.".into());
         }
+        let opengl_associated = associate_opengl_with_adapters(&mut adapters, &started_at);
         let data = GpuCategory {
             adapters,
             // Mantido vazio por compatibilidade do contrato. A coleta global
@@ -4289,7 +4550,7 @@ mod windows {
             duration_ms: started.elapsed().as_millis().max(1).min(u64::MAX as u128) as u64,
             data: Some(data),
             issues: Vec::<InventoryIssue>::new(),
-            warnings: vec!["OpenGL por adaptador ainda não foi consultado; Direct3D 11/12 foi testado diretamente contra cada adaptador DXGI associado e Vulkan foi associado pelo LUID do dispositivo.".into()],
+            warnings: if opengl_associated { Vec::new() } else { vec!["OpenGL foi consultado por WGL, mas o renderer não pôde ser associado de forma inequívoca a um adaptador; Direct3D 11/12 e Vulkan foram consultados por adaptador.".into()] },
         };
         collection.validate()?;
         Ok(collection)
