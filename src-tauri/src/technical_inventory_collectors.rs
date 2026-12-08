@@ -3364,11 +3364,22 @@ mod windows {
         use ::windows::core::Interface;
 
         type D3d11CreateDevice = unsafe extern "system" fn(
-            *mut c_void, i32, isize, u32, *const u32, u32, u32,
-            *mut *mut c_void, *mut u32, *mut *mut c_void,
+            *mut c_void,
+            i32,
+            isize,
+            u32,
+            *const u32,
+            u32,
+            u32,
+            *mut *mut c_void,
+            *mut u32,
+            *mut *mut c_void,
         ) -> i32;
         type D3d12CreateDevice = unsafe extern "system" fn(
-            *mut c_void, u32, *const ::windows::core::GUID, *mut *mut c_void,
+            *mut c_void,
+            u32,
+            *const ::windows::core::GUID,
+            *mut *mut c_void,
         ) -> i32;
 
         let source = |provider: &str, member: &str| InventorySource {
@@ -3377,8 +3388,7 @@ mod windows {
             native_code: None,
         };
         let feature_levels = [
-            0xC200, 0xC100, 0xC000, 0xB100, 0xB000,
-            0xA100, 0xA000, 0x9300, 0x9200, 0x9100,
+            0xC200, 0xC100, 0xC000, 0xB100, 0xB000, 0xA100, 0xA000, 0x9300, 0x9200, 0x9100,
         ];
         let raw_adapter = adapter.as_raw();
 
@@ -3389,7 +3399,8 @@ mod windows {
                 unavailable(at, "Feature level Direct3D 11 indisponível."),
             )
         } else {
-            let address = unsafe { get_proc_address(d3d11_module, b"D3D11CreateDevice\\0".as_ptr()) };
+            let address =
+                unsafe { get_proc_address(d3d11_module, b"D3D11CreateDevice\0".as_ptr()) };
             if address.is_null() {
                 (
                     unavailable(at, "D3D11CreateDevice não está exportada pelo runtime."),
@@ -3417,8 +3428,18 @@ mod windows {
                         .unwrap_or("desconhecido")
                         .to_string();
                     (
-                        observed("11".to_string(), "Direct3D 11 / D3D11CreateDevice", "D3D_DRIVER_TYPE_UNKNOWN", at),
-                        observed(label, "Direct3D 11 / D3D11CreateDevice", "D3D_FEATURE_LEVEL", at),
+                        observed(
+                            "11".to_string(),
+                            "Direct3D 11 / D3D11CreateDevice",
+                            "D3D_DRIVER_TYPE_UNKNOWN",
+                            at,
+                        ),
+                        observed(
+                            label,
+                            "Direct3D 11 / D3D11CreateDevice",
+                            "D3D_FEATURE_LEVEL",
+                            at,
+                        ),
                     )
                 } else {
                     let reason = format!(
@@ -3436,14 +3457,14 @@ mod windows {
             unsafe { FreeLibrary(d3d11_module) };
         }
 
-        const IID_ID3D12_DEVICE: ::windows::core::GUID = ::windows::core::GUID::from_u128(
-            0x189819f1_1db6_4b57_be54_1821339b85f7,
-        );
+        const IID_ID3D12_DEVICE: ::windows::core::GUID =
+            ::windows::core::GUID::from_u128(0x189819f1_1db6_4b57_be54_1821339b85f7);
         let d3d12_module = unsafe { LoadLibraryW(wide("d3d12.dll").as_ptr()) };
         let d3d12 = if d3d12_module == 0 {
             unavailable(at, "O runtime Direct3D 12 não pôde ser carregado.")
         } else {
-            let address = unsafe { get_proc_address(d3d12_module, b"D3D12CreateDevice\0".as_ptr()) };
+            let address =
+                unsafe { get_proc_address(d3d12_module, b"D3D12CreateDevice\0".as_ptr()) };
             if address.is_null() {
                 unavailable(at, "D3D12CreateDevice não está exportada pelo runtime.")
             } else {
@@ -3469,9 +3490,20 @@ mod windows {
         }
 
         let d3d12_version = if d3d12.value.is_some() {
-            observed("12".to_string(), "Direct3D 12 / D3D12CreateDevice", "D3D_FEATURE_LEVEL", at)
+            observed(
+                "12".to_string(),
+                "Direct3D 12 / D3D12CreateDevice",
+                "D3D_FEATURE_LEVEL",
+                at,
+            )
         } else {
-            unavailable(at, d3d12.note.as_deref().unwrap_or("Direct3D 12 indisponível neste adaptador."))
+            unavailable(
+                at,
+                d3d12
+                    .note
+                    .as_deref()
+                    .unwrap_or("Direct3D 12 indisponível neste adaptador."),
+            )
         };
 
         vec![
