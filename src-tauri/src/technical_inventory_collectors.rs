@@ -3806,6 +3806,7 @@ mod windows {
         const CL_DEVICE_NOT_FOUND: i32 = -1;
         const CL_DEVICE_VENDOR_ID: u32 = 0x1001;
         const CL_DEVICE_NAME: u32 = 0x102B;
+        const CL_DEVICE_BOARD_NAME_AMD: u32 = 0x4038;
         const CL_DRIVER_VERSION: u32 = 0x102D;
         const CL_DEVICE_VERSION: u32 = 0x102F;
         const CL_DEVICE_EXTENSIONS: u32 = 0x1030;
@@ -3918,6 +3919,11 @@ mod windows {
                 }
                 for device in devices {
                     let device_name = read_string(device, CL_DEVICE_NAME).ok();
+                    // AMD's OpenCL runtime may expose an internal ASIC name in
+                    // CL_DEVICE_NAME (for example, gfx*). BOARD_NAME provides
+                    // the user-facing adapter name and is queried only as an
+                    // optional AMD extension.
+                    let board_name = read_string(device, CL_DEVICE_BOARD_NAME_AMD).ok();
                     let mut vendor_id = 0u32;
                     let vendor_status = unsafe {
                         get_info(
@@ -3930,9 +3936,12 @@ mod windows {
                     };
                     let name_matches_adapter = vendor_status == CL_SUCCESS
                         && vendor_id == expected_vendor_id
-                        && device_name.as_deref().is_some_and(|name| {
-                            graphics_renderer_matches(name, expected_adapter_name)
-                        });
+                        && (device_name
+                            .as_deref()
+                            .is_some_and(|name| graphics_renderer_matches(name, expected_adapter_name))
+                            || board_name
+                                .as_deref()
+                                .is_some_and(|name| graphics_renderer_matches(name, expected_adapter_name)));
                     let mut luid_valid = 0u32;
                     let valid_status = unsafe {
                         get_info(
