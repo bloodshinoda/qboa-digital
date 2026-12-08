@@ -777,6 +777,9 @@ pub enum MemoryFormFactor {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct GpuCategory {
     pub adapters: Vec<GpuAdapterInfo>,
+    /// Campo legado mantido para desserializar inventários anteriores.
+    /// Novas coletas registram APIs diretamente em cada adaptador.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub graphics_apis: Vec<GraphicsApiInfo>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -795,6 +798,9 @@ pub struct GpuAdapterInfo {
     pub shared_memory_bytes: Observed<u64>,
     pub is_primary: Observed<bool>,
     pub active_outputs: Observed<u32>,
+    /// Capacidades consultadas e associadas especificamente a este adaptador.
+    #[serde(default)]
+    pub graphics_apis: Vec<GraphicsApiInfo>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
