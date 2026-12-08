@@ -3752,7 +3752,7 @@ mod windows {
             duration_ms: started.elapsed().as_millis().max(1).min(u64::MAX as u128) as u64,
             data: Some(data),
             issues: Vec::<InventoryIssue>::new(),
-            warnings: vec!["Coleta inicial: adaptadores e dados básicos do driver; memória, classificação, saídas e APIs gráficas ainda não implementadas.".into()],
+            warnings: vec!["Coleta parcial: memória dedicada/compartilhada, saídas ativas e APIs gráficas ainda não implementadas.".into()],
         };
         collection.validate()?;
         Ok(collection)
