@@ -4289,7 +4289,7 @@ mod windows {
             duration_ms: started.elapsed().as_millis().max(1).min(u64::MAX as u128) as u64,
             data: Some(data),
             issues: Vec::<InventoryIssue>::new(),
-            warnings: vec!["OpenGL e Vulkan por adaptador ainda não foram consultados; Direct3D 11/12 foi testado diretamente contra cada adaptador DXGI associado.".into()],
+            warnings: vec!["OpenGL por adaptador ainda não foi consultado; Direct3D 11/12 foi testado diretamente contra cada adaptador DXGI associado e Vulkan foi associado pelo LUID do dispositivo.".into()],
         };
         collection.validate()?;
         Ok(collection)
