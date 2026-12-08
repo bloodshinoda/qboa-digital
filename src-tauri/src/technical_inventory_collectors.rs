@@ -128,6 +128,8 @@ mod windows {
         fn IsProcessorFeaturePresent(feature: u32) -> i32;
         fn LoadLibraryW(filename: *const u16) -> isize;
         fn FreeLibrary(module: isize) -> i32;
+        #[link_name = "GetProcAddress"]
+        fn get_proc_address(module: isize, name: *const u8) -> *mut c_void;
     }
     #[link(name = "ntdll")]
     unsafe extern "system" {
@@ -3336,6 +3338,158 @@ mod windows {
         shared_memory_bytes: u64,
         is_primary: bool,
         active_outputs: u32,
+        graphics_apis: Vec<GraphicsApiInfo>,
+    }
+
+    fn d3d_feature_level_name(level: u32) -> Option<&'static str> {
+        match level {
+            0xC200 => Some("12_2"),
+            0xC100 => Some("12_1"),
+            0xC000 => Some("12_0"),
+            0xB100 => Some("11_1"),
+            0xB000 => Some("11_0"),
+            0xA100 => Some("10_1"),
+            0xA000 => Some("10_0"),
+            0x9300 => Some("9_3"),
+            0x9200 => Some("9_2"),
+            0x9100 => Some("9_1"),
+            _ => None,
+        }
+    }
+
+    fn query_d3d_capabilities(
+        adapter: &::windows::Win32::Graphics::Dxgi::IDXGIAdapter1,
+        at: &str,
+    ) -> Vec<GraphicsApiInfo> {
+        use ::windows::core::Interface;
+
+        type D3d11CreateDevice = unsafe extern "system" fn(
+            *mut c_void, i32, isize, u32, *const u32, u32, u32,
+            *mut *mut c_void, *mut u32, *mut *mut c_void,
+        ) -> i32;
+        type D3d12CreateDevice = unsafe extern "system" fn(
+            *mut c_void, u32, *const ::windows::core::GUID, *mut *mut c_void,
+        ) -> i32;
+
+        let source = |provider: &str, member: &str| InventorySource {
+            provider: provider.into(),
+            member: Some(member.into()),
+            native_code: None,
+        };
+        let feature_levels = [
+            0xC200, 0xC100, 0xC000, 0xB100, 0xB000,
+            0xA100, 0xA000, 0x9300, 0x9200, 0x9100,
+        ];
+        let raw_adapter = adapter.as_raw();
+
+        let d3d11_module = unsafe { LoadLibraryW(wide("d3d11.dll").as_ptr()) };
+        let d3d11 = if d3d11_module == 0 {
+            unavailable(at, "O runtime Direct3D 11 não pôde ser carregado.")
+        } else {
+            let address = unsafe { get_proc_address(d3d11_module, b"D3D11CreateDevice\0".as_ptr()) };
+            if address.is_null() {
+                unavailable(at, "D3D11CreateDevice não está exportada pelo runtime.")
+            } else {
+                let create_device: D3d11CreateDevice = unsafe { std::mem::transmute(address) };
+                let mut feature_level = 0u32;
+                let result = unsafe {
+                    create_device(
+                        raw_adapter,
+                        0, // D3D_DRIVER_TYPE_UNKNOWN: usa exatamente o adaptador DXGI informado.
+                        0,
+                        0,
+                        feature_levels.as_ptr(),
+                        feature_levels.len() as u32,
+                        7, // D3D11_SDK_VERSION
+                        ptr::null_mut(),
+                        &mut feature_level,
+                        ptr::null_mut(),
+                    )
+                };
+                if result >= 0 {
+                    let label = d3d_feature_level_name(feature_level)
+                        .unwrap_or("desconhecido")
+                        .to_string();
+                    let mut version = observed(
+                        "11".to_string(),
+                        "Direct3D 11 / D3D11CreateDevice",
+                        "D3D_DRIVER_TYPE_UNKNOWN",
+                        at,
+                    );
+                    version.source = Some(source("Direct3D 11", "D3D11CreateDevice"));
+                    let mut level = observed(
+                        label,
+                        "Direct3D 11 / D3D11CreateDevice",
+                        "D3D_FEATURE_LEVEL",
+                        at,
+                    );
+                    level.source = Some(source("Direct3D 11", "D3D_FEATURE_LEVEL"));
+                    GraphicsApiInfo { api: "direct3d_11".into(), version, feature_level: level }
+                } else {
+                    let mut version: Observed<String> = unavailable(
+                        at,
+                        &format!("D3D11CreateDevice recusou este adaptador (HRESULT 0x{:08X}).", result as u32),
+                    );
+                    version.source = Some(source("Direct3D 11", "D3D11CreateDevice"));
+                    let level = unavailable(at, "O adaptador não expôs feature level Direct3D 11.");
+                    GraphicsApiInfo { api: "direct3d_11".into(), version, feature_level: level }
+                }
+            }
+        };
+        if d3d11_module != 0 {
+            unsafe { FreeLibrary(d3d11_module) };
+        }
+
+        const IID_ID3D12_DEVICE: ::windows::core::GUID = ::windows::core::GUID::from_u128(
+            0x189819f1_1db6_4b57_be54_1821339b85f7,
+        );
+        let d3d12_module = unsafe { LoadLibraryW(wide("d3d12.dll").as_ptr()) };
+        let d3d12 = if d3d12_module == 0 {
+            unavailable(at, "O runtime Direct3D 12 não pôde ser carregado.")
+        } else {
+            let address = unsafe { get_proc_address(d3d12_module, b"D3D12CreateDevice\0".as_ptr()) };
+            if address.is_null() {
+                unavailable(at, "D3D12CreateDevice não está exportada pelo runtime.")
+            } else {
+                let create_device: D3d12CreateDevice = unsafe { std::mem::transmute(address) };
+                feature_levels.iter().copied().find(|level| unsafe {
+                    create_device(raw_adapter, *level, &IID_ID3D12_DEVICE, ptr::null_mut()) >= 0
+                })
+                .and_then(d3d_feature_level_name)
+                .map(|label| observed(
+                    label.to_string(),
+                    "Direct3D 12 / D3D12CreateDevice",
+                    "D3D_FEATURE_LEVEL",
+                    at,
+                ))
+                .unwrap_or_else(|| unavailable(
+                    at,
+                    "D3D12CreateDevice não confirmou suporte neste adaptador a partir do feature level 11_0.",
+                ))
+            }
+        };
+        if d3d12_module != 0 {
+            unsafe { FreeLibrary(d3d12_module) };
+        }
+
+        let d3d12_version = if d3d12.value.is_some() {
+            observed("12".to_string(), "Direct3D 12 / D3D12CreateDevice", "D3D_FEATURE_LEVEL", at)
+        } else {
+            unavailable(at, d3d12.note.as_deref().unwrap_or("Direct3D 12 indisponível neste adaptador."))
+        };
+
+        vec![
+            GraphicsApiInfo {
+                api: "direct3d_11".into(),
+                version: d3d11.version,
+                feature_level: d3d11.feature_level,
+            },
+            GraphicsApiInfo {
+                api: "direct3d_12".into(),
+                version: d3d12_version,
+                feature_level: d3d12,
+            },
+        ]
     }
 
     fn inspect_gpu_adapter(pnp_device_id: &str) -> Result<GpuAdapterDetails, String> {
@@ -3389,6 +3543,7 @@ mod windows {
                 shared_memory_bytes: 0,
                 is_primary: false,
                 active_outputs: 0,
+                graphics_apis: Vec::new(),
             });
         }
 
@@ -3483,6 +3638,7 @@ mod windows {
         let adapter = matching_adapter.ok_or_else(|| {
             "Adaptador DXGI correspondente não permaneceu disponível.".to_string()
         })?;
+        let graphics_apis = query_d3d_capabilities(&adapter, &now_utc().unwrap_or_default());
         let mut active_outputs = 0u32;
         let mut is_primary = false;
         for index in 0..64 {
@@ -3515,6 +3671,7 @@ mod windows {
             shared_memory_bytes: shared_memory_bytes as u64,
             is_primary,
             active_outputs,
+            graphics_apis,
         })
     }
 
@@ -3842,9 +3999,12 @@ mod windows {
                                 "Saídas ativas indisponíveis pela enumeração DXGI.",
                             )
                         }),
-                    // Capacidades reais por API serão preenchidas pelos coletores
-                    // específicos; não inferir suporte pela presença de DLLs.
-                    graphics_apis: Vec::new(),
+                    // As APIs são testadas contra o objeto DXGI associado aos IDs PCI.
+                    graphics_apis: adapter_details
+                        .as_ref()
+                        .and_then(|details| details.as_ref().ok())
+                        .map(|details| details.graphics_apis.clone())
+                        .unwrap_or_default(),
                 });
             }
             Ok(adapters)
@@ -3871,7 +4031,7 @@ mod windows {
             duration_ms: started.elapsed().as_millis().max(1).min(u64::MAX as u128) as u64,
             data: Some(data),
             issues: Vec::<InventoryIssue>::new(),
-            warnings: vec!["Capacidades Direct3D, OpenGL e Vulkan por adaptador ainda não foram consultadas nesta etapa.".into()],
+            warnings: vec!["OpenGL e Vulkan por adaptador ainda não foram consultados; Direct3D 11/12 foi testado diretamente contra cada adaptador DXGI associado.".into()],
         };
         collection.validate()?;
         Ok(collection)
