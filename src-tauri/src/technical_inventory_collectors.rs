@@ -3492,7 +3492,7 @@ mod windows {
             };
             let output_desc = unsafe { output.GetDesc() }
                 .map_err(|error| format!("IDXGIOutput::GetDesc falhou: {error}"))?;
-            if !output_desc.AttachedToDesktop {
+            if !output_desc.AttachedToDesktop.as_bool() {
                 continue;
             }
             active_outputs = active_outputs.saturating_add(1);
