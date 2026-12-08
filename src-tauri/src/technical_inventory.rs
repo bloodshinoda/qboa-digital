@@ -815,6 +815,8 @@ pub struct GraphicsApiInfo {
     pub api: String,
     pub version: Observed<String>,
     pub feature_level: Observed<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<String>,
 }
 
 // Categoria 6 — armazenamento
