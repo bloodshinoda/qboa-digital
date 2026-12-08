@@ -3788,7 +3788,7 @@ mod windows {
         (major > 0).then(|| format!("{major}.{minor}"))
     }
 
-    fn query_opencl_capabilities(expected_luid: [u8; 8], at: &str) -> ComputeApiInfo {
+    fn query_opencl_capabilities(expected_luid: [u8; 8], expected_adapter_name: &str, expected_vendor_id: u32, at: &str) -> ComputeApiInfo {
         type ClPlatformId = *mut c_void;
         type ClDeviceId = *mut c_void;
         type ClGetPlatformIds = unsafe extern "system" fn(u32, *mut ClPlatformId, *mut u32) -> i32;
@@ -3799,6 +3799,7 @@ mod windows {
 
         const CL_SUCCESS: i32 = 0;
         const CL_DEVICE_NOT_FOUND: i32 = -1;
+        const CL_DEVICE_VENDOR_ID: u32 = 0x1001;
         const CL_DEVICE_NAME: u32 = 0x102B;
         const CL_DRIVER_VERSION: u32 = 0x102D;
         const CL_DEVICE_VERSION: u32 = 0x102F;
@@ -3815,7 +3816,7 @@ mod windows {
             );
         }
 
-        let result = (|| -> Result<(String, String, String, Vec<String>), String> {
+        let result = (|| -> Result<(String, String, String, Vec<String>, String), String> {
             let platform_ptr = unsafe { get_proc_address(module, b"clGetPlatformIDs\0".as_ptr()) };
             let device_ptr = unsafe { get_proc_address(module, b"clGetDeviceIDs\0".as_ptr()) };
             let info_ptr = unsafe { get_proc_address(module, b"clGetDeviceInfo\0".as_ptr()) };
@@ -3878,7 +3879,8 @@ mod windows {
                 }
             };
 
-            let mut matches = Vec::new();
+            let mut luid_matches = Vec::new();
+            let mut name_matches = Vec::new();
             for platform in platforms {
                 let mut device_count = 0u32;
                 let status = unsafe {
@@ -3910,6 +3912,22 @@ mod windows {
                     continue;
                 }
                 for device in devices {
+                    let device_name = read_string(device, CL_DEVICE_NAME).ok();
+                    let mut vendor_id = 0u32;
+                    let vendor_status = unsafe {
+                        get_info(
+                            device,
+                            CL_DEVICE_VENDOR_ID,
+                            std::mem::size_of::<u32>(),
+                            (&mut vendor_id as *mut u32).cast(),
+                            ptr::null_mut(),
+                        )
+                    };
+                    let name_matches_adapter = vendor_status == CL_SUCCESS
+                        && vendor_id == expected_vendor_id
+                        && device_name.as_deref().is_some_and(|name| {
+                            graphics_renderer_matches(name, expected_adapter_name)
+                        });
                     let mut luid_valid = 0u32;
                     let valid_status = unsafe {
                         get_info(
@@ -3921,6 +3939,17 @@ mod windows {
                         )
                     };
                     if valid_status != CL_SUCCESS || luid_valid == 0 {
+                        if name_matches_adapter {
+                            let version = read_string(device, CL_DEVICE_VERSION)?;
+                            let driver = read_string(device, CL_DRIVER_VERSION)?;
+                            let name = device_name.unwrap_or_default();
+                            let extensions = read_string(device, CL_DEVICE_EXTENSIONS)
+                                .unwrap_or_default()
+                                .split_ascii_whitespace()
+                                .map(str::to_string)
+                                .collect::<Vec<_>>();
+                            name_luid_matches.push((version, driver, name, extensions, "CL_DEVICE_LUID_KHR".to_string()));
+                        }
                         continue;
                     }
                     let mut luid = [0u8; 8];
@@ -3947,21 +3976,30 @@ mod windows {
                     matches.push((version, driver, name, extensions));
                 }
             }
-            match matches.len() {
-                0 => Err("Nenhum dispositivo OpenCL pôde ser associado ao adaptador DXGI pelo LUID válido (cl_khr_device_uuid).".into()),
-                1 => Ok(matches.remove(0)),
-                _ => Err("Mais de um dispositivo OpenCL corresponde ao LUID do adaptador DXGI; associação ambígua.".into()),
+            if luid_matches.len() == 1 {
+                return Ok(luid_matches.remove(0));
+            }
+            if luid_matches.len() > 1 {
+                return Err("Mais de um dispositivo OpenCL corresponde ao LUID do adaptador DXGI; associação ambígua.".into());
+            }
+            match name_matches.len() {
+                0 => Err("Nenhum dispositivo OpenCL pôde ser associado ao adaptador DXGI por LUID ou pela combinação de fabricante PCI e nome exato do adaptador.".into()),
+                1 => {
+                    let (version, driver, name, extensions) = name_matches.remove(0);
+                    Ok((version, driver, name, extensions, "CL_DEVICE_VENDOR_ID + CL_DEVICE_NAME (correspondência única com IDXGIAdapter1::Description)".into()))
+                }
+                _ => Err("Mais de um dispositivo OpenCL corresponde ao fabricante PCI e nome do adaptador; associação ambígua.".into()),
             }
         })();
 
         unsafe { FreeLibrary(module) };
         match result {
-            Ok((version, driver, name, extensions)) => ComputeApiInfo {
+            Ok((version, driver, name, extensions, association)) => ComputeApiInfo {
                 api: "opencl".into(),
                 version: observed(
                     version,
                     "OpenCL / clGetDeviceInfo",
-                    "CL_DEVICE_VERSION (associação por CL_DEVICE_LUID_KHR)",
+                    &format!("CL_DEVICE_VERSION (associação por {association})"),
                     at,
                 ),
                 driver_version: Some(observed(
@@ -4550,6 +4588,7 @@ mod windows {
 
         let mut matching_luid = None;
         let mut matching_desc = None;
+        let mut matching_name = None;
         let mut matching_adapter = None;
         for index in 0..128 {
             let adapter = match unsafe { factory.EnumAdapters1(index) } {
@@ -4578,6 +4617,8 @@ mod windows {
                 high_part: desc.AdapterLuid.HighPart,
             });
             matching_desc = Some((desc.DedicatedVideoMemory, desc.SharedSystemMemory));
+            let name_end = desc.Description.iter().position(|unit| *unit == 0).unwrap_or(desc.Description.len());
+            matching_name = Some(String::from_utf16_lossy(&desc.Description[..name_end]));
             matching_adapter = Some(adapter);
         }
 
@@ -4625,7 +4666,8 @@ mod windows {
         let mut graphics_apis = query_d3d_capabilities(&adapter, &collected_at);
         let expected_luid = dxgi_luid_bytes(adapter_luid.low_part, adapter_luid.high_part);
         graphics_apis.push(query_vulkan_capabilities(expected_luid, &collected_at));
-        let mut compute_apis = vec![query_opencl_capabilities(expected_luid, &collected_at)];
+        let adapter_name = matching_name.as_deref().unwrap_or_default();
+        let mut compute_apis = vec![query_opencl_capabilities(expected_luid, adapter_name, vendor_id, &collected_at)];
         if vendor_id == 0x10DE {
             compute_apis.push(query_cuda_capabilities(expected_luid, &collected_at));
         }
