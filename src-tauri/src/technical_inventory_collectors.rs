@@ -3518,7 +3518,6 @@ mod windows {
         })
     }
 
-
     pub(super) fn collect_gpu_category() -> Result<CategoryCollection<GpuCategory>, String> {
         use ::windows::core::{w, BSTR, PCWSTR};
         use ::windows::Win32::System::Com::{
