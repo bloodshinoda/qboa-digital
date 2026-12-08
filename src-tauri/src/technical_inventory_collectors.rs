@@ -3821,7 +3821,11 @@ mod windows {
             fn GetDC(window: isize) -> isize;
             fn ReleaseDC(window: isize, dc: isize) -> i32;
             fn ChoosePixelFormat(dc: isize, descriptor: *const PixelFormatDescriptor) -> i32;
-            fn SetPixelFormat(dc: isize, format: i32, descriptor: *const PixelFormatDescriptor) -> i32;
+            fn SetPixelFormat(
+                dc: isize,
+                format: i32,
+                descriptor: *const PixelFormatDescriptor,
+            ) -> i32;
         }
         #[link(name = "opengl32")]
         unsafe extern "system" {
@@ -3832,7 +3836,10 @@ mod windows {
         }
 
         unsafe extern "system" fn window_proc(
-            window: isize, message: u32, wparam: usize, lparam: isize,
+            window: isize,
+            message: u32,
+            wparam: usize,
+            lparam: isize,
         ) -> isize {
             unsafe { DefWindowProcW(window, message, wparam, lparam) }
         }
@@ -3868,8 +3875,18 @@ mod windows {
         let result = (|| -> Result<OpenGlProbe, String> {
             let window = unsafe {
                 CreateWindowExW(
-                    0, CLASS_NAME.as_ptr(), CLASS_NAME.as_ptr(), 0,
-                    0, 0, 1, 1, 0, 0, instance, ptr::null(),
+                    0,
+                    CLASS_NAME.as_ptr(),
+                    CLASS_NAME.as_ptr(),
+                    0,
+                    0,
+                    0,
+                    1,
+                    1,
+                    0,
+                    0,
+                    instance,
+                    ptr::null(),
                 )
             };
             if window == 0 {
@@ -3887,13 +3904,27 @@ mod windows {
                         flags: 0x00000004 | 0x00000020, // PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL
                         pixel_type: 0,
                         color_bits: 24,
-                        red_bits: 0, red_shift: 0, green_bits: 0, green_shift: 0,
-                        blue_bits: 0, blue_shift: 0, alpha_bits: 0, alpha_shift: 0,
-                        accum_bits: 0, accum_red_bits: 0, accum_green_bits: 0,
-                        accum_blue_bits: 0, accum_alpha_bits: 0,
-                        depth_bits: 24, stencil_bits: 8, aux_buffers: 0,
-                        layer_type: 0, reserved: 0, layer_mask: 0,
-                        visible_mask: 0, damage_mask: 0,
+                        red_bits: 0,
+                        red_shift: 0,
+                        green_bits: 0,
+                        green_shift: 0,
+                        blue_bits: 0,
+                        blue_shift: 0,
+                        alpha_bits: 0,
+                        alpha_shift: 0,
+                        accum_bits: 0,
+                        accum_red_bits: 0,
+                        accum_green_bits: 0,
+                        accum_blue_bits: 0,
+                        accum_alpha_bits: 0,
+                        depth_bits: 24,
+                        stencil_bits: 8,
+                        aux_buffers: 0,
+                        layer_type: 0,
+                        reserved: 0,
+                        layer_mask: 0,
+                        visible_mask: 0,
+                        damage_mask: 0,
                     };
                     let format = unsafe { ChoosePixelFormat(dc, &descriptor) };
                     if format == 0 || unsafe { SetPixelFormat(dc, format, &descriptor) } == 0 {
@@ -4022,7 +4053,10 @@ mod windows {
                     adapter.graphics_apis.push(GraphicsApiInfo {
                         api: "opengl".into(),
                         version: unavailable(at, &reason),
-                        feature_level: not_applicable(at, "OpenGL não utiliza feature level Direct3D."),
+                        feature_level: not_applicable(
+                            at,
+                            "OpenGL não utiliza feature level Direct3D.",
+                        ),
                         extensions: Vec::new(),
                     });
                 }
