@@ -3936,12 +3936,11 @@ mod windows {
                     };
                     let name_matches_adapter = vendor_status == CL_SUCCESS
                         && vendor_id == expected_vendor_id
-                        && (device_name
-                            .as_deref()
-                            .is_some_and(|name| graphics_renderer_matches(name, expected_adapter_name))
-                            || board_name
-                                .as_deref()
-                                .is_some_and(|name| graphics_renderer_matches(name, expected_adapter_name)));
+                        && (device_name.as_deref().is_some_and(|name| {
+                            graphics_renderer_matches(name, expected_adapter_name)
+                        }) || board_name.as_deref().is_some_and(|name| {
+                            graphics_renderer_matches(name, expected_adapter_name)
+                        }));
                     let mut luid_valid = 0u32;
                     let valid_status = unsafe {
                         get_info(
