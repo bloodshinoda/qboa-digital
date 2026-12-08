@@ -1057,10 +1057,12 @@ function appendConsole(message) {
   const line = humanizeActivityMessage(humanizeLogMessage(message)).trim();
   if (!line) return;
   const isDismProgress = /\[[= >-]*\s*\d+(?:[.,]\d+)?%\s*\]?/.test(line);
+  const isSfcProgress = /(?:verification|verifica[cç][aã]o)\s*[:：-]?\s*\d+(?:[.,]\d+)?\s*%/i.test(line);
   const lines = consoleBuffer.split("\n");
   const last = lines[lines.length - 1] || "";
   const lastIsDismProgress = /\[[= >-]*\s*\d+(?:[.,]\d+)?%\s*\]?/.test(last);
-  if (isDismProgress && lastIsDismProgress) {
+  const lastIsSfcProgress = /(?:verification|verifica[cç][aã]o)\s*[:：-]?\s*\d+(?:[.,]\d+)?\s*%/i.test(last);
+  if ((isDismProgress && lastIsDismProgress) || (isSfcProgress && lastIsSfcProgress)) {
     lines[lines.length - 1] = line;
     consoleBuffer = lines.join("\n");
   } else {
