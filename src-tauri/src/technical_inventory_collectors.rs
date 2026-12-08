@@ -3942,13 +3942,13 @@ mod windows {
                         if name_matches_adapter {
                             let version = read_string(device, CL_DEVICE_VERSION)?;
                             let driver = read_string(device, CL_DRIVER_VERSION)?;
-                            let name = device_name.unwrap_or_default();
+                            let name = device_name.clone().unwrap_or_default();
                             let extensions = read_string(device, CL_DEVICE_EXTENSIONS)
                                 .unwrap_or_default()
                                 .split_ascii_whitespace()
                                 .map(str::to_string)
                                 .collect::<Vec<_>>();
-                            name_luid_matches.push((version, driver, name, extensions, "CL_DEVICE_LUID_KHR".to_string()));
+                            name_matches.push((version, driver, name, extensions, "CL_DEVICE_VENDOR_ID + CL_DEVICE_NAME".to_string()));
                         }
                         continue;
                     }
@@ -3973,7 +3973,7 @@ mod windows {
                         .split_ascii_whitespace()
                         .map(str::to_string)
                         .collect::<Vec<_>>();
-                    matches.push((version, driver, name, extensions));
+                    luid_matches.push((version, driver, name, extensions, "CL_DEVICE_LUID_KHR".to_string()));
                 }
             }
             if luid_matches.len() == 1 {
@@ -3985,8 +3985,7 @@ mod windows {
             match name_matches.len() {
                 0 => Err("Nenhum dispositivo OpenCL pôde ser associado ao adaptador DXGI por LUID ou pela combinação de fabricante PCI e nome exato do adaptador.".into()),
                 1 => {
-                    let (version, driver, name, extensions) = name_matches.remove(0);
-                    Ok((version, driver, name, extensions, "CL_DEVICE_VENDOR_ID + CL_DEVICE_NAME (correspondência única com IDXGIAdapter1::Description)".into()))
+                    name_matches.remove(0)
                 }
                 _ => Err("Mais de um dispositivo OpenCL corresponde ao fabricante PCI e nome do adaptador; associação ambígua.".into()),
             }
