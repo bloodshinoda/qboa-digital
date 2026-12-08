@@ -3938,42 +3938,42 @@ mod windows {
                             ptr::null_mut(),
                         )
                     };
-                    if valid_status != CL_SUCCESS || luid_valid == 0 {
-                        if name_matches_adapter {
-                            let version = read_string(device, CL_DEVICE_VERSION)?;
-                            let driver = read_string(device, CL_DRIVER_VERSION)?;
-                            let name = device_name.clone().unwrap_or_default();
-                            let extensions = read_string(device, CL_DEVICE_EXTENSIONS)
-                                .unwrap_or_default()
-                                .split_ascii_whitespace()
-                                .map(str::to_string)
-                                .collect::<Vec<_>>();
-                            name_matches.push((version, driver, name, extensions, "CL_DEVICE_VENDOR_ID + CL_DEVICE_NAME".to_string()));
-                        }
-                        continue;
+                    let mut matched_luid = false;
+                    if valid_status == CL_SUCCESS && luid_valid != 0 {
+                        let mut luid = [0u8; 8];
+                        let luid_status = unsafe {
+                            get_info(
+                                device,
+                                CL_DEVICE_LUID_KHR,
+                                luid.len(),
+                                luid.as_mut_ptr().cast(),
+                                ptr::null_mut(),
+                            )
+                        };
+                        matched_luid = luid_status == CL_SUCCESS
+                            && compute_luid_matches(&luid, &expected_luid);
                     }
-                    let mut luid = [0u8; 8];
-                    let luid_status = unsafe {
-                        get_info(
-                            device,
-                            CL_DEVICE_LUID_KHR,
-                            luid.len(),
-                            luid.as_mut_ptr().cast(),
-                            ptr::null_mut(),
-                        )
-                    };
-                    if luid_status != CL_SUCCESS || !compute_luid_matches(&luid, &expected_luid) {
-                        continue;
+                    if matched_luid {
+                        let version = read_string(device, CL_DEVICE_VERSION)?;
+                        let driver = read_string(device, CL_DRIVER_VERSION)?;
+                        let name = device_name.clone().unwrap_or_default();
+                        let extensions = read_string(device, CL_DEVICE_EXTENSIONS)
+                            .unwrap_or_default()
+                            .split_ascii_whitespace()
+                            .map(str::to_string)
+                            .collect::<Vec<_>>();
+                        luid_matches.push((version, driver, name, extensions, "CL_DEVICE_LUID_KHR".to_string()));
+                    } else if name_matches_adapter {
+                        let version = read_string(device, CL_DEVICE_VERSION)?;
+                        let driver = read_string(device, CL_DRIVER_VERSION)?;
+                        let name = device_name.unwrap_or_default();
+                        let extensions = read_string(device, CL_DEVICE_EXTENSIONS)
+                            .unwrap_or_default()
+                            .split_ascii_whitespace()
+                            .map(str::to_string)
+                            .collect::<Vec<_>>();
+                        name_matches.push((version, driver, name, extensions, "CL_DEVICE_VENDOR_ID + CL_DEVICE_NAME".to_string()));
                     }
-                    let version = read_string(device, CL_DEVICE_VERSION)?;
-                    let driver = read_string(device, CL_DRIVER_VERSION)?;
-                    let name = read_string(device, CL_DEVICE_NAME)?;
-                    let extensions = read_string(device, CL_DEVICE_EXTENSIONS)
-                        .unwrap_or_default()
-                        .split_ascii_whitespace()
-                        .map(str::to_string)
-                        .collect::<Vec<_>>();
-                    luid_matches.push((version, driver, name, extensions, "CL_DEVICE_LUID_KHR".to_string()));
                 }
             }
             if luid_matches.len() == 1 {
