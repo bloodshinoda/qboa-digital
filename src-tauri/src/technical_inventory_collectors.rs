@@ -3328,8 +3328,17 @@ mod windows {
         }
     }
 
-    fn classify_gpu_adapter(pnp_device_id: &str) -> Result<GpuAdapterKind, String> {
+    struct GpuAdapterDetails {
+        kind: GpuAdapterKind,
+        dedicated_memory_bytes: u64,
+        shared_memory_bytes: u64,
+        is_primary: bool,
+        active_outputs: u32,
+    }
+
+    fn inspect_gpu_adapter(pnp_device_id: &str) -> Result<GpuAdapterDetails, String> {
         use ::windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+        use ::windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO, MONITORINFOF_PRIMARY};
 
         #[repr(C)]
         #[derive(Clone, Copy, Default)]
@@ -3372,7 +3381,13 @@ mod windows {
             .iter()
             .any(|prefix| normalized_pnp.starts_with(prefix))
         {
-            return Ok(GpuAdapterKind::Virtual);
+            return Ok(GpuAdapterDetails {
+                kind: GpuAdapterKind::Virtual,
+                dedicated_memory_bytes: 0,
+                shared_memory_bytes: 0,
+                is_primary: false,
+                active_outputs: 0,
+            });
         }
 
         fn pci_component(value: &str, prefix: &str, digits: usize) -> Option<u32> {
@@ -3394,6 +3409,8 @@ mod windows {
             .map_err(|error| format!("CreateDXGIFactory1 falhou: {error}"))?;
 
         let mut matching_luid = None;
+        let mut matching_desc = None;
+        let mut matching_adapter = None;
         for index in 0..128 {
             let adapter = match unsafe { factory.EnumAdapters1(index) } {
                 Ok(adapter) => adapter,
@@ -3420,6 +3437,8 @@ mod windows {
                 low_part: desc.AdapterLuid.LowPart,
                 high_part: desc.AdapterLuid.HighPart,
             });
+            matching_desc = Some((desc.DedicatedVideoMemory, desc.SharedSystemMemory));
+            matching_adapter = Some(adapter);
         }
 
         let adapter_luid = matching_luid.ok_or_else(|| {
@@ -3459,7 +3478,72 @@ mod windows {
             ));
         }
 
-        Ok(gpu_adapter_kind_from_d3dkmt_flags(flags))
+        let adapter = matching_adapter
+            .ok_or_else(|| "Adaptador DXGI correspondente não permaneceu disponível.".to_string())?;
+        let mut active_outputs = 0u32;
+        let mut is_primary = false;
+        for index in 0..64 {
+            let output = match unsafe { adapter.EnumOutputs(index) } {
+                Ok(output) => output,
+                Err(_) => break,
+            };
+            let output_desc = unsafe { output.GetDesc() }
+                .map_err(|error| format!("IDXGIOutput::GetDesc falhou: {error}"))?;
+            if !output_desc.AttachedToDesktop {
+                continue;
+            }
+            active_outputs = active_outputs.saturating_add(1);
+            let mut monitor_info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if unsafe { GetMonitorInfoW(output_desc.Monitor, &mut monitor_info) }.as_bool()
+                && monitor_info.dwFlags & MONITORINFOF_PRIMARY != 0
+            {
+                is_primary = true;
+            }
+        }
+
+        let (dedicated_memory_bytes, shared_memory_bytes) = matching_desc
+            .ok_or_else(|| "DXGI não retornou os dados de memória do adaptador.".to_string())?;
+        Ok(GpuAdapterDetails {
+            kind: gpu_adapter_kind_from_d3dkmt_flags(flags),
+            dedicated_memory_bytes: dedicated_memory_bytes as u64,
+            shared_memory_bytes: shared_memory_bytes as u64,
+            is_primary,
+            active_outputs,
+        })
+    }
+
+    fn collect_graphics_api_runtimes(started_at: &str) -> Vec<GraphicsApiInfo> {
+        let candidates = [
+            ("Direct3D 11 (runtime)", "d3d11.dll"),
+            ("Direct3D 12 (runtime)", "d3d12.dll"),
+            ("OpenGL (runtime)", "opengl32.dll"),
+            ("Vulkan (loader)", "vulkan-1.dll"),
+        ];
+        candidates
+            .iter()
+            .filter_map(|(api, library)| {
+                let wide: Vec<u16> = library.encode_utf16().chain(Some(0)).collect();
+                let module = unsafe { LoadLibraryW(wide.as_ptr()) };
+                if module == 0 {
+                    return None;
+                }
+                unsafe { FreeLibrary(module) };
+                Some(GraphicsApiInfo {
+                    api: (*api).to_string(),
+                    version: unavailable(
+                        started_at,
+                        "Runtime carregável; versão e níveis de recurso ainda não consultados.",
+                    ),
+                    feature_level: unavailable(
+                        started_at,
+                        "Presença do runtime não comprova suporte do adaptador a níveis de recurso.",
+                    ),
+                })
+            })
+            .collect()
     }
 
     pub(super) fn collect_gpu_category() -> Result<CategoryCollection<GpuCategory>, String> {
@@ -3684,20 +3768,26 @@ mod windows {
                         )
                     });
 
-                let adapter_kind = pnp
-                    .as_deref()
-                    .map(classify_gpu_adapter)
-                    .transpose()
-                    .map(|kind| {
-                        kind.map(|value| {
-                            observed(value, "Win32 D3DKMT", "D3DKMT_ADAPTERTYPE", &started_at)
-                        })
+                let adapter_details = pnp.as_deref().map(inspect_gpu_adapter);
+                let adapter_kind = adapter_details
+                    .as_ref()
+                    .and_then(|details| details.as_ref().ok())
+                    .map(|details| {
+                        observed(
+                            details.kind.clone(),
+                            "Win32 D3DKMT",
+                            "D3DKMT_ADAPTERTYPE",
+                            &started_at,
+                        )
                     })
-                    .unwrap_or_else(|error| Some(unavailable(&started_at, &error)))
                     .unwrap_or_else(|| {
                         unavailable(
                             &started_at,
-                            "Não há PNPDeviceID para classificar o adaptador.",
+                            adapter_details
+                                .as_ref()
+                                .and_then(|details| details.as_ref().err())
+                                .map(String::as_str)
+                                .unwrap_or("Não há PNPDeviceID para classificar o adaptador."),
                         )
                     });
 
@@ -3712,22 +3802,26 @@ mod windows {
                     driver_provider,
                     driver_version,
                     driver_date,
-                    dedicated_memory_bytes: unavailable(
-                        &started_at,
-                        "Memória dedicada fora do escopo desta etapa.",
-                    ),
-                    shared_memory_bytes: unavailable(
-                        &started_at,
-                        "Memória compartilhada fora do escopo desta etapa.",
-                    ),
-                    is_primary: unavailable(
-                        &started_at,
-                        "Adaptador primário fora do escopo desta etapa.",
-                    ),
-                    active_outputs: unavailable(
-                        &started_at,
-                        "Saídas ativas fora do escopo desta etapa.",
-                    ),
+                    dedicated_memory_bytes: adapter_details
+                        .as_ref()
+                        .and_then(|details| details.as_ref().ok())
+                        .map(|details| observed(details.dedicated_memory_bytes, "DXGI/IDXGIAdapter1", "DXGI_ADAPTER_DESC1.DedicatedVideoMemory", &started_at))
+                        .unwrap_or_else(|| unavailable(&started_at, "Memória dedicada indisponível pela enumeração DXGI.")),
+                    shared_memory_bytes: adapter_details
+                        .as_ref()
+                        .and_then(|details| details.as_ref().ok())
+                        .map(|details| observed(details.shared_memory_bytes, "DXGI/IDXGIAdapter1", "DXGI_ADAPTER_DESC1.SharedSystemMemory", &started_at))
+                        .unwrap_or_else(|| unavailable(&started_at, "Memória compartilhada indisponível pela enumeração DXGI.")),
+                    is_primary: adapter_details
+                        .as_ref()
+                        .and_then(|details| details.as_ref().ok())
+                        .map(|details| observed(details.is_primary, "DXGI/IDXGIOutput + GetMonitorInfoW", "MONITORINFOF_PRIMARY", &started_at))
+                        .unwrap_or_else(|| unavailable(&started_at, "Adaptador primário indisponível pela enumeração DXGI.")),
+                    active_outputs: adapter_details
+                        .as_ref()
+                        .and_then(|details| details.as_ref().ok())
+                        .map(|details| observed(details.active_outputs, "DXGI/IDXGIAdapter1::EnumOutputs", "DXGI_OUTPUT_DESC.AttachedToDesktop", &started_at))
+                        .unwrap_or_else(|| unavailable(&started_at, "Saídas ativas indisponíveis pela enumeração DXGI.")),
                 });
             }
             Ok(adapters)
@@ -3742,7 +3836,7 @@ mod windows {
         }
         let data = GpuCategory {
             adapters,
-            graphics_apis: Vec::<GraphicsApiInfo>::new(),
+            graphics_apis: collect_graphics_api_runtimes(&started_at),
         };
         let finished_at = now_utc().unwrap_or_else(|| started_at.clone());
         let collection = CategoryCollection {
@@ -3752,7 +3846,7 @@ mod windows {
             duration_ms: started.elapsed().as_millis().max(1).min(u64::MAX as u128) as u64,
             data: Some(data),
             issues: Vec::<InventoryIssue>::new(),
-            warnings: vec!["Coleta parcial: memória dedicada/compartilhada, saídas ativas e APIs gráficas ainda não implementadas.".into()],
+            warnings: vec!["APIs gráficas identificadas pela presença dos runtimes; versão e níveis de recurso ainda não são consultados.".into()],
         };
         collection.validate()?;
         Ok(collection)
