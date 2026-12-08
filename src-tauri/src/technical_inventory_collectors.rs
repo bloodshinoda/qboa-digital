@@ -3383,12 +3383,18 @@ mod windows {
         let raw_adapter = adapter.as_raw();
 
         let d3d11_module = unsafe { LoadLibraryW(wide("d3d11.dll").as_ptr()) };
-        let d3d11 = if d3d11_module == 0 {
-            unavailable(at, "O runtime Direct3D 11 não pôde ser carregado.")
+        let (d3d11_version, d3d11_feature_level) = if d3d11_module == 0 {
+            (
+                unavailable(at, "O runtime Direct3D 11 não pôde ser carregado."),
+                unavailable(at, "Feature level Direct3D 11 indisponível."),
+            )
         } else {
-            let address = unsafe { get_proc_address(d3d11_module, b"D3D11CreateDevice\0".as_ptr()) };
+            let address = unsafe { get_proc_address(d3d11_module, b"D3D11CreateDevice\\0".as_ptr()) };
             if address.is_null() {
-                unavailable(at, "D3D11CreateDevice não está exportada pelo runtime.")
+                (
+                    unavailable(at, "D3D11CreateDevice não está exportada pelo runtime."),
+                    unavailable(at, "Feature level Direct3D 11 indisponível."),
+                )
             } else {
                 let create_device: D3d11CreateDevice = unsafe { std::mem::transmute(address) };
                 let mut feature_level = 0u32;
@@ -3410,29 +3416,19 @@ mod windows {
                     let label = d3d_feature_level_name(feature_level)
                         .unwrap_or("desconhecido")
                         .to_string();
-                    let mut version = observed(
-                        "11".to_string(),
-                        "Direct3D 11 / D3D11CreateDevice",
-                        "D3D_DRIVER_TYPE_UNKNOWN",
-                        at,
-                    );
-                    version.source = Some(source("Direct3D 11", "D3D11CreateDevice"));
-                    let mut level = observed(
-                        label,
-                        "Direct3D 11 / D3D11CreateDevice",
-                        "D3D_FEATURE_LEVEL",
-                        at,
-                    );
-                    level.source = Some(source("Direct3D 11", "D3D_FEATURE_LEVEL"));
-                    GraphicsApiInfo { api: "direct3d_11".into(), version, feature_level: level }
+                    (
+                        observed("11".to_string(), "Direct3D 11 / D3D11CreateDevice", "D3D_DRIVER_TYPE_UNKNOWN", at),
+                        observed(label, "Direct3D 11 / D3D11CreateDevice", "D3D_FEATURE_LEVEL", at),
+                    )
                 } else {
-                    let mut version: Observed<String> = unavailable(
-                        at,
-                        &format!("D3D11CreateDevice recusou este adaptador (HRESULT 0x{:08X}).", result as u32),
+                    let reason = format!(
+                        "D3D11CreateDevice recusou este adaptador (HRESULT 0x{:08X}).",
+                        result as u32
                     );
-                    version.source = Some(source("Direct3D 11", "D3D11CreateDevice"));
-                    let level = unavailable(at, "O adaptador não expôs feature level Direct3D 11.");
-                    GraphicsApiInfo { api: "direct3d_11".into(), version, feature_level: level }
+                    (
+                        unavailable(at, &reason),
+                        unavailable(at, "O adaptador não expôs feature level Direct3D 11."),
+                    )
                 }
             }
         };
