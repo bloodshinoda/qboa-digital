@@ -3788,7 +3788,12 @@ mod windows {
         (major > 0).then(|| format!("{major}.{minor}"))
     }
 
-    fn query_opencl_capabilities(expected_luid: [u8; 8], expected_adapter_name: &str, expected_vendor_id: u32, at: &str) -> ComputeApiInfo {
+    fn query_opencl_capabilities(
+        expected_luid: [u8; 8],
+        expected_adapter_name: &str,
+        expected_vendor_id: u32,
+        at: &str,
+    ) -> ComputeApiInfo {
         type ClPlatformId = *mut c_void;
         type ClDeviceId = *mut c_void;
         type ClGetPlatformIds = unsafe extern "system" fn(u32, *mut ClPlatformId, *mut u32) -> i32;
@@ -3962,7 +3967,13 @@ mod windows {
                             .split_ascii_whitespace()
                             .map(str::to_string)
                             .collect::<Vec<_>>();
-                        luid_matches.push((version, driver, name, extensions, "CL_DEVICE_LUID_KHR".to_string()));
+                        luid_matches.push((
+                            version,
+                            driver,
+                            name,
+                            extensions,
+                            "CL_DEVICE_LUID_KHR".to_string(),
+                        ));
                     } else if name_matches_adapter {
                         let version = read_string(device, CL_DEVICE_VERSION)?;
                         let driver = read_string(device, CL_DRIVER_VERSION)?;
@@ -3972,7 +3983,13 @@ mod windows {
                             .split_ascii_whitespace()
                             .map(str::to_string)
                             .collect::<Vec<_>>();
-                        name_matches.push((version, driver, name, extensions, "CL_DEVICE_VENDOR_ID + CL_DEVICE_NAME".to_string()));
+                        name_matches.push((
+                            version,
+                            driver,
+                            name,
+                            extensions,
+                            "CL_DEVICE_VENDOR_ID + CL_DEVICE_NAME".to_string(),
+                        ));
                     }
                 }
             }
@@ -4616,7 +4633,11 @@ mod windows {
                 high_part: desc.AdapterLuid.HighPart,
             });
             matching_desc = Some((desc.DedicatedVideoMemory, desc.SharedSystemMemory));
-            let name_end = desc.Description.iter().position(|unit| *unit == 0).unwrap_or(desc.Description.len());
+            let name_end = desc
+                .Description
+                .iter()
+                .position(|unit| *unit == 0)
+                .unwrap_or(desc.Description.len());
             matching_name = Some(String::from_utf16_lossy(&desc.Description[..name_end]));
             matching_adapter = Some(adapter);
         }
@@ -4666,7 +4687,12 @@ mod windows {
         let expected_luid = dxgi_luid_bytes(adapter_luid.low_part, adapter_luid.high_part);
         graphics_apis.push(query_vulkan_capabilities(expected_luid, &collected_at));
         let adapter_name = matching_name.as_deref().unwrap_or_default();
-        let mut compute_apis = vec![query_opencl_capabilities(expected_luid, adapter_name, vendor_id, &collected_at)];
+        let mut compute_apis = vec![query_opencl_capabilities(
+            expected_luid,
+            adapter_name,
+            vendor_id,
+            &collected_at,
+        )];
         if vendor_id == 0x10DE {
             compute_apis.push(query_cuda_capabilities(expected_luid, &collected_at));
         }
