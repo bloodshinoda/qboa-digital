@@ -3768,6 +3768,15 @@ mod windows {
             .collect()
     }
 
+    fn graphics_renderer_matches(renderer: &str, adapter_name: &str) -> bool {
+        let renderer = normalize_graphics_name(renderer);
+        let adapter = normalize_graphics_name(adapter_name);
+        adapter.len() >= 8
+            && (renderer == adapter
+                || renderer.contains(&adapter)
+                || adapter.contains(&renderer))
+    }
+
     fn query_opengl_default_context() -> Result<OpenGlProbe, String> {
         use std::ffi::CStr;
 
@@ -3959,12 +3968,7 @@ mod windows {
         let renderer = normalize_graphics_name(&probe.renderer);
         let matches = adapters.iter().enumerate().filter_map(|(index, adapter)| {
             let name = adapter.name.value.as_deref()?;
-            let normalized = normalize_graphics_name(name);
-            (normalized.len() >= 8
-                && (renderer == normalized
-                    || renderer.contains(&normalized)
-                    || normalized.contains(&renderer)))
-                .then_some(index)
+            graphics_renderer_matches(&renderer, name).then_some(index)
         }).collect::<Vec<_>>();
 
         if matches.len() == 1 {
@@ -5872,6 +5876,14 @@ mod windows {
         #[test]
         fn decodes_vulkan_api_version_components() {
             assert_eq!(vulkan_api_version((1 << 22) | (3 << 12) | 280), "1.3.280");
+        }
+
+        #[test]
+        fn matches_opengl_renderer_to_adapter_without_guessing_vendor_only() {
+            assert!(graphics_renderer_matches("AMD Radeon(TM) Graphics", "AMD Radeon(TM) Graphics"));
+            assert!(graphics_renderer_matches("Intel(R) UHD Graphics 630", "Intel UHD Graphics 630"));
+            assert!(!graphics_renderer_matches("AMD Radeon(TM) Graphics", "NVIDIA GeForce RTX 3050"));
+            assert!(!graphics_renderer_matches("AMD", "AMD"));
         }
 
         #[test]
