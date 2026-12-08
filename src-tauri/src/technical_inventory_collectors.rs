@@ -3871,7 +3871,7 @@ mod windows {
             for platform in platforms {
                 let mut device_count = 0u32;
                 let status = unsafe {
-                    get_devices(platform, u64::MAX, 0, ptr::null_mut(), &mut device_count)
+                    get_devices(platform, 0xFFFF_FFFFu64, 0, ptr::null_mut(), &mut device_count)
                 };
                 if status == CL_DEVICE_NOT_FOUND || device_count == 0 {
                     continue;
@@ -3881,7 +3881,7 @@ mod windows {
                 }
                 let mut devices = vec![ptr::null_mut(); device_count as usize];
                 let status = unsafe {
-                    get_devices(platform, u64::MAX, device_count, devices.as_mut_ptr(), ptr::null_mut())
+                    get_devices(platform, 0xFFFF_FFFFu64, device_count, devices.as_mut_ptr(), ptr::null_mut())
                 };
                 if status != CL_SUCCESS {
                     continue;
