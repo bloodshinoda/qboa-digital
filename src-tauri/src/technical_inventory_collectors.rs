@@ -3423,7 +3423,8 @@ mod windows {
         }
 
         let adapter_luid = matching_luid.ok_or_else(|| {
-            "Nenhum adaptador DXGI corresponde aos IDs VEN, DEV e SUBSYS do PNPDeviceID.".to_string()
+            "Nenhum adaptador DXGI corresponde aos IDs VEN, DEV e SUBSYS do PNPDeviceID."
+                .to_string()
         })?;
 
         let mut open = OpenAdapterFromLuid {
