@@ -817,6 +817,15 @@ pub struct GraphicsApiInfo {
     pub feature_level: Observed<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extensions: Vec<String>,
+    /// Fabricante informado pelo próprio contexto OpenGL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gl_vendor: Option<Observed<String>>,
+    /// Renderer informado pelo próprio contexto OpenGL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gl_renderer: Option<Observed<String>>,
+    /// Versão da linguagem de shading GLSL informada pelo contexto OpenGL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glsl_version: Option<Observed<String>>,
 }
 
 // Categoria 6 — armazenamento
