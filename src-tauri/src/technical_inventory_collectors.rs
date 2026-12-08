@@ -3762,9 +3762,11 @@ mod windows {
 
     fn normalize_graphics_name(value: &str) -> String {
         value
+            .to_ascii_lowercase()
+            .replace("(r)", "")
+            .replace("(tm)", "")
             .chars()
             .filter(|character| character.is_ascii_alphanumeric())
-            .flat_map(char::to_lowercase)
             .collect()
     }
 
