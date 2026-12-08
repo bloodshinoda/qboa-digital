@@ -46,8 +46,15 @@ pub(crate) fn cleanup_progress_percent(current: u32, total: u32, stage_percent: 
 /// Extrai o percentual de linhas de progresso do DISM/SFC sem interpretar
 /// números de outras mensagens como avanço da ferramenta.
 pub(crate) fn parse_tool_progress_percent(line: &str) -> Option<f64> {
-    let percent_pos = line.find('%')?;
-    let prefix = &line[..percent_pos];
+    // Algumas saídas de console podem inserir espaços ou controles entre
+    // caracteres durante a atualização da mesma linha. Normalize antes de ler
+    // o número para não perder o progresso real do DISM/SFC.
+    let normalized: String = line
+        .chars()
+        .filter(|character| !character.is_whitespace() && !character.is_control())
+        .collect();
+    let percent_pos = normalized.find('%')?;
+    let prefix = &normalized[..percent_pos];
     let number: String = prefix
         .chars()
         .rev()
@@ -152,6 +159,10 @@ mod tests {
         assert_eq!(
             parse_tool_progress_percent("Progresso 12,5% concluído"),
             Some(12.5)
+        );
+        assert_eq!(
+            parse_tool_progress_percent("V e r i f i c a t i o n  8 2 % complete"),
+            Some(82.0)
         );
         assert_eq!(
             parse_tool_progress_percent("Nenhum percentual disponível"),
