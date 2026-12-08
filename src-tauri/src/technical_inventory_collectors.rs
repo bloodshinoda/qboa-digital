@@ -3329,17 +3329,7 @@ mod windows {
     }
 
     fn classify_gpu_adapter(pnp_device_id: &str) -> Result<GpuAdapterKind, String> {
-        use std::ffi::c_void;
-
-        #[repr(C)]
-        struct DisplayDeviceW {
-            cb: u32,
-            device_name: [u16; 32],
-            device_string: [u16; 128],
-            state_flags: u32,
-            device_id: [u16; 128],
-            device_key: [u16; 128],
-        }
+        use ::windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
 
         #[repr(C)]
         #[derive(Clone, Copy, Default)]
@@ -3349,18 +3339,16 @@ mod windows {
         }
 
         #[repr(C)]
-        struct OpenAdapterFromGdiDisplayName {
-            device_name: [u16; 32],
-            adapter: u32,
+        struct OpenAdapterFromLuid {
             adapter_luid: Luid,
-            vid_pn_source_id: u32,
+            adapter: u32,
         }
 
         #[repr(C)]
         struct QueryAdapterInfo {
             adapter: u32,
-            query_type: i32,
-            private_data: *mut c_void,
+            query_type: u32,
+            private_data: *mut std::ffi::c_void,
             private_data_size: u32,
         }
 
@@ -3369,32 +3357,14 @@ mod windows {
             adapter: u32,
         }
 
-        #[link(name = "user32")]
-        extern "system" {
-            fn EnumDisplayDevicesW(
-                device: *const u16,
-                device_number: u32,
-                display_device: *mut DisplayDeviceW,
-                flags: u32,
-            ) -> i32;
-        }
-
         #[link(name = "gdi32")]
         extern "system" {
-            #[link_name = "D3DKMTOpenAdapterFromGdiDisplayName"]
-            fn open_adapter_from_gdi_display_name(data: *mut OpenAdapterFromGdiDisplayName) -> i32;
+            #[link_name = "D3DKMTOpenAdapterFromLuid"]
+            fn open_adapter_from_luid(data: *mut OpenAdapterFromLuid) -> i32;
             #[link_name = "D3DKMTQueryAdapterInfo"]
             fn query_adapter_info(data: *const QueryAdapterInfo) -> i32;
             #[link_name = "D3DKMTCloseAdapter"]
             fn close_adapter(data: *const CloseAdapter) -> i32;
-        }
-
-        fn wide_to_string(value: &[u16]) -> String {
-            let end = value
-                .iter()
-                .position(|unit| *unit == 0)
-                .unwrap_or(value.len());
-            String::from_utf16_lossy(&value[..end])
         }
 
         let normalized_pnp = normalize_pnp_device_id(pnp_device_id);
@@ -3405,56 +3375,90 @@ mod windows {
             return Ok(GpuAdapterKind::Virtual);
         }
 
-        for index in 0..128 {
-            let mut display = unsafe { std::mem::zeroed::<DisplayDeviceW>() };
-            display.cb = std::mem::size_of::<DisplayDeviceW>() as u32;
-            let found = unsafe { EnumDisplayDevicesW(std::ptr::null(), index, &mut display, 0) };
-            if found == 0 {
-                break;
-            }
+        fn pci_component(value: &str, prefix: &str, digits: usize) -> Option<u32> {
+            normalize_pnp_device_id(value)
+                .split(['\\', '&'])
+                .find_map(|part| part.strip_prefix(prefix))
+                .filter(|part| part.len() == digits && part.bytes().all(|b| b.is_ascii_hexdigit()))
+                .and_then(|part| u32::from_str_radix(part, 16).ok())
+        }
 
-            if !wide_to_string(&display.device_id).eq_ignore_ascii_case(&normalized_pnp) {
+        let vendor_id = pci_component(pnp_device_id, "VEN_", 4)
+            .ok_or_else(|| "Vendor ID PCI não pôde ser extraído do PNPDeviceID.".to_string())?;
+        let device_id = pci_component(pnp_device_id, "DEV_", 4)
+            .ok_or_else(|| "Device ID PCI não pôde ser extraído do PNPDeviceID.".to_string())?;
+        let subsystem_id = pci_component(pnp_device_id, "SUBSYS_", 8)
+            .ok_or_else(|| "Subsystem ID PCI não pôde ser extraído do PNPDeviceID.".to_string())?;
+
+        let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }
+            .map_err(|error| format!("CreateDXGIFactory1 falhou: {error}"))?;
+
+        let mut matching_luid = None;
+        for index in 0..128 {
+            let adapter = match unsafe { factory.EnumAdapters1(index) } {
+                Ok(adapter) => adapter,
+                Err(_) => break,
+            };
+            let desc = unsafe { adapter.GetDesc1() }
+                .map_err(|error| format!("IDXGIAdapter1::GetDesc1 falhou: {error}"))?;
+
+            if desc.VendorId != vendor_id
+                || desc.DeviceId != device_id
+                || desc.SubSysId != subsystem_id
+            {
                 continue;
             }
 
-            let mut open = OpenAdapterFromGdiDisplayName {
-                device_name: display.device_name,
-                adapter: 0,
-                adapter_luid: Luid::default(),
-                vid_pn_source_id: 0,
-            };
-            let open_status = unsafe { open_adapter_from_gdi_display_name(&mut open) };
-            if open_status != 0 {
-                return Err(format!(
-                    "D3DKMTOpenAdapterFromGdiDisplayName falhou: NTSTATUS 0x{:08X}",
-                    open_status as u32
-                ));
+            if matching_luid.is_some() {
+                return Err(
+                    "Mais de um adaptador DXGI corresponde aos IDs PCI do dispositivo; associação ambígua."
+                        .into(),
+                );
             }
 
-            let mut flags = 0u32;
-            let query = QueryAdapterInfo {
-                adapter: open.adapter,
-                query_type: 15, // KMTQAITYPE_ADAPTERTYPE
-                private_data: (&mut flags as *mut u32).cast(),
-                private_data_size: std::mem::size_of::<u32>() as u32,
-            };
-            let query_status = unsafe { query_adapter_info(&query) };
-            let close = CloseAdapter {
-                adapter: open.adapter,
-            };
-            let _ = unsafe { close_adapter(&close) };
-
-            if query_status != 0 {
-                return Err(format!(
-                    "D3DKMTQueryAdapterInfo(KMTQAITYPE_ADAPTERTYPE) falhou: NTSTATUS 0x{:08X}",
-                    query_status as u32
-                ));
-            }
-
-            return Ok(gpu_adapter_kind_from_d3dkmt_flags(flags));
+            matching_luid = Some(Luid {
+                low_part: desc.AdapterLuid.LowPart,
+                high_part: desc.AdapterLuid.HighPart,
+            });
         }
 
-        Err("Não foi possível correlacionar o PNPDeviceID com um adaptador de vídeo enumerado pelo Windows.".into())
+        let adapter_luid = matching_luid.ok_or_else(|| {
+            "Nenhum adaptador DXGI corresponde aos IDs VEN, DEV e SUBSYS do PNPDeviceID.".to_string()
+        })?;
+
+        let mut open = OpenAdapterFromLuid {
+            adapter_luid,
+            adapter: 0,
+        };
+        let open_status = unsafe { open_adapter_from_luid(&mut open) };
+        if open_status != 0 {
+            return Err(format!(
+                "D3DKMTOpenAdapterFromLuid falhou: NTSTATUS 0x{:08X}",
+                open_status as u32
+            ));
+        }
+
+        let mut flags = 0u32;
+        let query = QueryAdapterInfo {
+            adapter: open.adapter,
+            query_type: 15, // KMTQAITYPE_ADAPTERTYPE
+            private_data: (&mut flags as *mut u32).cast(),
+            private_data_size: std::mem::size_of::<u32>() as u32,
+        };
+        let query_status = unsafe { query_adapter_info(&query) };
+        let close = CloseAdapter {
+            adapter: open.adapter,
+        };
+        let _ = unsafe { close_adapter(&close) };
+
+        if query_status != 0 {
+            return Err(format!(
+                "D3DKMTQueryAdapterInfo(KMTQAITYPE_ADAPTERTYPE) falhou: NTSTATUS 0x{:08X}",
+                query_status as u32
+            ));
+        }
+
+        Ok(gpu_adapter_kind_from_d3dkmt_flags(flags))
     }
 
     pub(super) fn collect_gpu_category() -> Result<CategoryCollection<GpuCategory>, String> {
