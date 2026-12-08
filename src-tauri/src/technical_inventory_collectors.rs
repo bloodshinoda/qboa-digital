@@ -3340,7 +3340,7 @@ mod windows {
 
     fn inspect_gpu_adapter(pnp_device_id: &str) -> Result<GpuAdapterDetails, String> {
         use ::windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
-        use ::windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO, MONITORINFOF_PRIMARY};
+        use ::windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
 
         #[repr(C)]
         #[derive(Clone, Copy, Default)]
@@ -3501,7 +3501,7 @@ mod windows {
                 ..Default::default()
             };
             if unsafe { GetMonitorInfoW(output_desc.Monitor, &mut monitor_info) }.as_bool()
-                && monitor_info.dwFlags & MONITORINFOF_PRIMARY != 0
+                && monitor_info.dwFlags & 1 != 0
             {
                 is_primary = true;
             }
