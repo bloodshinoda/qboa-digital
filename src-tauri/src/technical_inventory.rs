@@ -1387,6 +1387,53 @@ mod tests {
         }
     }
 
+    #[test]
+    fn graphics_api_opengl_metadata_round_trips_and_legacy_json_defaults() {
+        let api = GraphicsApiInfo {
+            api: "opengl".into(),
+            version: observed(
+                Some("4.6.0".into()),
+                InventoryValueState::Available,
+                InventoryConfidence::Confirmed,
+            ),
+            feature_level: observed(
+                None,
+                InventoryValueState::NotApplicable,
+                InventoryConfidence::Confirmed,
+            ),
+            extensions: vec!["GL_KHR_debug".into()],
+            gl_vendor: Some(observed(
+                Some("Advanced Micro Devices, Inc.".into()),
+                InventoryValueState::Available,
+                InventoryConfidence::Confirmed,
+            )),
+            gl_renderer: Some(observed(
+                Some("AMD Radeon(TM) Graphics".into()),
+                InventoryValueState::Available,
+                InventoryConfidence::Confirmed,
+            )),
+            glsl_version: Some(observed(
+                Some("4.60".into()),
+                InventoryValueState::Available,
+                InventoryConfidence::Confirmed,
+            )),
+        };
+
+        let value = serde_json::to_value(&api).unwrap();
+        assert_eq!(value["gl_vendor"]["value"], "Advanced Micro Devices, Inc.");
+        assert_eq!(value["gl_renderer"]["value"], "AMD Radeon(TM) Graphics");
+        assert_eq!(value["glsl_version"]["value"], "4.60");
+
+        let mut legacy = value;
+        legacy.as_object_mut().unwrap().remove("gl_vendor");
+        legacy.as_object_mut().unwrap().remove("gl_renderer");
+        legacy.as_object_mut().unwrap().remove("glsl_version");
+        let decoded: GraphicsApiInfo = serde_json::from_value(legacy).unwrap();
+        assert!(decoded.gl_vendor.is_none());
+        assert!(decoded.gl_renderer.is_none());
+        assert!(decoded.glsl_version.is_none());
+    }
+
     fn category<T>() -> CategoryCollection<T> {
         CategoryCollection {
             state: InventoryValueState::NotApplicable,
