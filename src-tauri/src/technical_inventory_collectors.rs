@@ -3518,36 +3518,6 @@ mod windows {
         })
     }
 
-    fn collect_graphics_api_runtimes(started_at: &str) -> Vec<GraphicsApiInfo> {
-        let candidates = [
-            ("Direct3D 11 (runtime)", "d3d11.dll"),
-            ("Direct3D 12 (runtime)", "d3d12.dll"),
-            ("OpenGL (runtime)", "opengl32.dll"),
-            ("Vulkan (loader)", "vulkan-1.dll"),
-        ];
-        candidates
-            .iter()
-            .filter_map(|(api, library)| {
-                let wide: Vec<u16> = library.encode_utf16().chain(Some(0)).collect();
-                let module = unsafe { LoadLibraryW(wide.as_ptr()) };
-                if module == 0 {
-                    return None;
-                }
-                unsafe { FreeLibrary(module) };
-                Some(GraphicsApiInfo {
-                    api: (*api).to_string(),
-                    version: unavailable(
-                        started_at,
-                        "Runtime carregável; versão e níveis de recurso ainda não consultados.",
-                    ),
-                    feature_level: unavailable(
-                        started_at,
-                        "Presença do runtime não comprova suporte do adaptador a níveis de recurso.",
-                    ),
-                })
-            })
-            .collect()
-    }
 
     pub(super) fn collect_gpu_category() -> Result<CategoryCollection<GpuCategory>, String> {
         use ::windows::core::{w, BSTR, PCWSTR};
@@ -3873,6 +3843,9 @@ mod windows {
                                 "Saídas ativas indisponíveis pela enumeração DXGI.",
                             )
                         }),
+                    // Capacidades reais por API serão preenchidas pelos coletores
+                    // específicos; não inferir suporte pela presença de DLLs.
+                    graphics_apis: Vec::new(),
                 });
             }
             Ok(adapters)
@@ -3887,7 +3860,9 @@ mod windows {
         }
         let data = GpuCategory {
             adapters,
-            graphics_apis: collect_graphics_api_runtimes(&started_at),
+            // Mantido vazio por compatibilidade do contrato. A coleta global
+            // de DLLs foi removida porque não comprova suporte de nenhum adaptador.
+            graphics_apis: Vec::new(),
         };
         let finished_at = now_utc().unwrap_or_else(|| started_at.clone());
         let collection = CategoryCollection {
@@ -3897,7 +3872,7 @@ mod windows {
             duration_ms: started.elapsed().as_millis().max(1).min(u64::MAX as u128) as u64,
             data: Some(data),
             issues: Vec::<InventoryIssue>::new(),
-            warnings: vec!["APIs gráficas identificadas pela presença dos runtimes; versão e níveis de recurso ainda não são consultados.".into()],
+            warnings: vec!["Capacidades Direct3D, OpenGL e Vulkan por adaptador ainda não foram consultadas nesta etapa.".into()],
         };
         collection.validate()?;
         Ok(collection)
