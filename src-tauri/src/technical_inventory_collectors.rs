@@ -126,6 +126,8 @@ mod windows {
         ) -> u32;
         fn GetFirmwareType(firmware_type: *mut u32) -> i32;
         fn IsProcessorFeaturePresent(feature: u32) -> i32;
+        fn LoadLibraryW(filename: *const u16) -> isize;
+        fn FreeLibrary(module: isize) -> i32;
     }
     #[link(name = "ntdll")]
     unsafe extern "system" {
