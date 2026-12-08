@@ -3513,18 +3513,18 @@ mod windows {
                 version: d3d11_version,
                 feature_level: d3d11_feature_level,
                 extensions: Vec::new(),
-                            gl_vendor: None,
-                            gl_renderer: None,
-                            glsl_version: None,
+                gl_vendor: None,
+                gl_renderer: None,
+                glsl_version: None,
             },
             GraphicsApiInfo {
                 api: "direct3d_12".into(),
                 version: d3d12_version,
                 feature_level: d3d12,
                 extensions: Vec::new(),
-                            gl_vendor: None,
-                            gl_renderer: None,
-                            glsl_version: None,
+                gl_vendor: None,
+                gl_renderer: None,
+                glsl_version: None,
             },
         ]
     }
@@ -3606,9 +3606,9 @@ mod windows {
             version: unavailable(at, reason),
             feature_level: not_applicable(at, "Vulkan não utiliza feature level Direct3D."),
             extensions: Vec::new(),
-                            gl_vendor: None,
-                            gl_renderer: None,
-                            glsl_version: None,
+            gl_vendor: None,
+            gl_renderer: None,
+            glsl_version: None,
         };
 
         let module = unsafe { LoadLibraryW(wide("vulkan-1.dll").as_ptr()) };
@@ -3756,9 +3756,9 @@ mod windows {
                 ),
                 feature_level: not_applicable(at, "Vulkan não utiliza feature level Direct3D."),
                 extensions: Vec::new(),
-                            gl_vendor: None,
-                            gl_renderer: None,
-                            glsl_version: None,
+                gl_vendor: None,
+                gl_renderer: None,
+                glsl_version: None,
             },
             Err(reason) => unavailable_api(&reason),
         }
@@ -4004,8 +4004,7 @@ mod windows {
                         let vendor = read_string(GL_VENDOR)?;
                         let renderer = read_string(GL_RENDERER)?;
                         let version = read_string(GL_VERSION)?;
-                        let shading_language_version =
-                            read_string(GL_SHADING_LANGUAGE_VERSION)?;
+                        let shading_language_version = read_string(GL_SHADING_LANGUAGE_VERSION)?;
                         let extensions = read_string(GL_EXTENSIONS)
                             .unwrap_or_default()
                             .split_ascii_whitespace()
@@ -4125,9 +4124,9 @@ mod windows {
                             "OpenGL não utiliza feature level Direct3D.",
                         ),
                         extensions: Vec::new(),
-                            gl_vendor: None,
-                            gl_renderer: None,
-                            glsl_version: None,
+                        gl_vendor: None,
+                        gl_renderer: None,
+                        glsl_version: None,
                     });
                 }
             }
