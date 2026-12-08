@@ -3901,7 +3901,10 @@ mod windows {
                     }
                     let context = unsafe { wglCreateContext(dc) };
                     if context == 0 {
-                        return Err("wglCreateContext falhou; o driver não criou um contexto OpenGL.".into());
+                        return Err(
+                            "wglCreateContext falhou; o driver não criou um contexto OpenGL."
+                                .into(),
+                        );
                     }
                     let current = unsafe { wglMakeCurrent(dc, context) };
                     if current == 0 {
@@ -3914,7 +3917,9 @@ mod windows {
                             return Err(format!("glGetString(0x{token:04X}) não retornou dados."));
                         }
                         let text = unsafe { CStr::from_ptr(value.cast()) }
-                            .to_string_lossy().trim().to_string();
+                            .to_string_lossy()
+                            .trim()
+                            .to_string();
                         if text.is_empty() {
                             Err(format!("glGetString(0x{token:04X}) retornou texto vazio."))
                         } else {
@@ -3930,7 +3935,12 @@ mod windows {
                             .split_ascii_whitespace()
                             .map(str::to_string)
                             .collect::<Vec<_>>();
-                        Ok(OpenGlProbe { vendor, renderer, version, extensions })
+                        Ok(OpenGlProbe {
+                            vendor,
+                            renderer,
+                            version,
+                            extensions,
+                        })
                     })();
                     unsafe {
                         wglMakeCurrent(0, 0);
@@ -3957,7 +3967,10 @@ mod windows {
                         adapter.graphics_apis.push(GraphicsApiInfo {
                             api: "opengl".into(),
                             version: unavailable(at, &reason),
-                            feature_level: not_applicable(at, "OpenGL não utiliza feature level Direct3D."),
+                            feature_level: not_applicable(
+                                at,
+                                "OpenGL não utiliza feature level Direct3D.",
+                            ),
                             extensions: Vec::new(),
                         });
                     }
@@ -3966,10 +3979,14 @@ mod windows {
             }
         };
         let renderer = normalize_graphics_name(&probe.renderer);
-        let matches = adapters.iter().enumerate().filter_map(|(index, adapter)| {
-            let name = adapter.name.value.as_deref()?;
-            graphics_renderer_matches(&renderer, name).then_some(index)
-        }).collect::<Vec<_>>();
+        let matches = adapters
+            .iter()
+            .enumerate()
+            .filter_map(|(index, adapter)| {
+                let name = adapter.name.value.as_deref()?;
+                graphics_renderer_matches(&renderer, name).then_some(index)
+            })
+            .collect::<Vec<_>>();
 
         if matches.len() == 1 {
             let matched = matches[0];
@@ -3981,7 +3998,10 @@ mod windows {
                     "GL_VERSION (associação por correspondência única de GL_RENDERER com o nome do adaptador)",
                     at,
                 ),
-                feature_level: not_applicable(at, "OpenGL não utiliza feature level Direct3D."),
+                feature_level: not_applicable(
+                            at,
+                            "OpenGL não utiliza feature level Direct3D.",
+                        ),
                 extensions: probe.extensions,
             });
             true
@@ -4554,7 +4574,11 @@ mod windows {
             duration_ms: started.elapsed().as_millis().max(1).min(u64::MAX as u128) as u64,
             data: Some(data),
             issues: Vec::<InventoryIssue>::new(),
-            warnings: if opengl_associated { Vec::new() } else { vec!["OpenGL foi consultado por WGL, mas o renderer não pôde ser associado de forma inequívoca a um adaptador; Direct3D 11/12 e Vulkan foram consultados por adaptador.".into()] },
+            warnings: if opengl_associated {
+                Vec::new()
+            } else {
+                vec!["OpenGL foi consultado por WGL, mas o renderer não pôde ser associado de forma inequívoca a um adaptador; Direct3D 11/12 e Vulkan foram consultados por adaptador.".into()]
+            },
         };
         collection.validate()?;
         Ok(collection)
@@ -5880,9 +5904,18 @@ mod windows {
 
         #[test]
         fn matches_opengl_renderer_to_adapter_without_guessing_vendor_only() {
-            assert!(graphics_renderer_matches("AMD Radeon(TM) Graphics", "AMD Radeon(TM) Graphics"));
-            assert!(graphics_renderer_matches("Intel(R) UHD Graphics 630", "Intel UHD Graphics 630"));
-            assert!(!graphics_renderer_matches("AMD Radeon(TM) Graphics", "NVIDIA GeForce RTX 3050"));
+            assert!(graphics_renderer_matches(
+                "AMD Radeon(TM) Graphics",
+                "AMD Radeon(TM) Graphics"
+            ));
+            assert!(graphics_renderer_matches(
+                "Intel(R) UHD Graphics 630",
+                "Intel UHD Graphics 630"
+            ));
+            assert!(!graphics_renderer_matches(
+                "AMD Radeon(TM) Graphics",
+                "NVIDIA GeForce RTX 3050"
+            ));
             assert!(!graphics_renderer_matches("AMD", "AMD"));
         }
 
