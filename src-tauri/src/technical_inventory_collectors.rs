@@ -6,10 +6,10 @@
 use crate::technical_inventory::{
     AudioDeviceInfo, AudioDeviceRole, AudioEndpointApoInfo, AudioEnhancementEndpointInfo,
     AudioEnhancementsCategory, AudioPeripheralCategory, BiosInfo, CategoryCollection,
-    CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind, DisplayCategory,
+    ComputeApiInfo, CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind, DisplayCategory,
     DisplayColorProfile, DisplayColorProfileFormat, DisplayColorProfileScope, DisplayColorProfiles,
     DisplayConnectionState, DisplayInfo, DisplayMode, FirmwareCategory, FirmwareMode,
-    ComputeApiInfo, GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo, InventoryConfidence,
+    GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo, InventoryConfidence,
     InventoryIssue, InventorySource, InventoryValueState, MachineIdentity, MemoryCategory,
     MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo, Observed,
     OsArchitecture, PnpDeviceState, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory,
@@ -3820,7 +3820,9 @@ mod windows {
             let device_ptr = unsafe { get_proc_address(module, b"clGetDeviceIDs\0".as_ptr()) };
             let info_ptr = unsafe { get_proc_address(module, b"clGetDeviceInfo\0".as_ptr()) };
             if platform_ptr.is_null() || device_ptr.is_null() || info_ptr.is_null() {
-                return Err("O loader OpenCL não expôs as funções de enumeração necessárias.".into());
+                return Err(
+                    "O loader OpenCL não expôs as funções de enumeração necessárias.".into(),
+                );
             }
             let get_platforms: ClGetPlatformIds = unsafe { std::mem::transmute(platform_ptr) };
             let get_devices: ClGetDeviceIds = unsafe { std::mem::transmute(device_ptr) };
@@ -3834,24 +3836,31 @@ mod windows {
                 ));
             }
             let mut platforms = vec![ptr::null_mut(); platform_count as usize];
-            let status = unsafe {
-                get_platforms(platform_count, platforms.as_mut_ptr(), ptr::null_mut())
-            };
+            let status =
+                unsafe { get_platforms(platform_count, platforms.as_mut_ptr(), ptr::null_mut()) };
             if status != CL_SUCCESS {
-                return Err(format!("A enumeração de plataformas OpenCL falhou ({status})."));
+                return Err(format!(
+                    "A enumeração de plataformas OpenCL falhou ({status})."
+                ));
             }
 
             let read_string = |device: ClDeviceId, key: u32| -> Result<String, String> {
                 let mut size = 0usize;
-                let status = unsafe {
-                    get_info(device, key, 0, ptr::null_mut(), &mut size)
-                };
+                let status = unsafe { get_info(device, key, 0, ptr::null_mut(), &mut size) };
                 if status != CL_SUCCESS || size == 0 || size > 1024 * 1024 {
-                    return Err(format!("clGetDeviceInfo(0x{key:04X}) não informou tamanho válido ({status})."));
+                    return Err(format!(
+                        "clGetDeviceInfo(0x{key:04X}) não informou tamanho válido ({status})."
+                    ));
                 }
                 let mut bytes = vec![0u8; size];
                 let status = unsafe {
-                    get_info(device, key, size, bytes.as_mut_ptr().cast(), ptr::null_mut())
+                    get_info(
+                        device,
+                        key,
+                        size,
+                        bytes.as_mut_ptr().cast(),
+                        ptr::null_mut(),
+                    )
                 };
                 if status != CL_SUCCESS {
                     return Err(format!("clGetDeviceInfo(0x{key:04X}) falhou ({status})."));
@@ -3861,7 +3870,9 @@ mod windows {
                 }
                 let value = String::from_utf8_lossy(&bytes).trim().to_string();
                 if value.is_empty() {
-                    Err(format!("clGetDeviceInfo(0x{key:04X}) retornou texto vazio."))
+                    Err(format!(
+                        "clGetDeviceInfo(0x{key:04X}) retornou texto vazio."
+                    ))
                 } else {
                     Ok(value)
                 }
@@ -3871,7 +3882,13 @@ mod windows {
             for platform in platforms {
                 let mut device_count = 0u32;
                 let status = unsafe {
-                    get_devices(platform, 0xFFFF_FFFFu64, 0, ptr::null_mut(), &mut device_count)
+                    get_devices(
+                        platform,
+                        0xFFFF_FFFFu64,
+                        0,
+                        ptr::null_mut(),
+                        &mut device_count,
+                    )
                 };
                 if status == CL_DEVICE_NOT_FOUND || device_count == 0 {
                     continue;
@@ -3881,7 +3898,13 @@ mod windows {
                 }
                 let mut devices = vec![ptr::null_mut(); device_count as usize];
                 let status = unsafe {
-                    get_devices(platform, 0xFFFF_FFFFu64, device_count, devices.as_mut_ptr(), ptr::null_mut())
+                    get_devices(
+                        platform,
+                        0xFFFF_FFFFu64,
+                        device_count,
+                        devices.as_mut_ptr(),
+                        ptr::null_mut(),
+                    )
                 };
                 if status != CL_SUCCESS {
                     continue;
@@ -3935,9 +3958,24 @@ mod windows {
         match result {
             Ok((version, driver, name, extensions)) => ComputeApiInfo {
                 api: "opencl".into(),
-                version: observed(version, "OpenCL / clGetDeviceInfo", "CL_DEVICE_VERSION (associação por CL_DEVICE_LUID_KHR)", at),
-                driver_version: Some(observed(driver, "OpenCL / clGetDeviceInfo", "CL_DRIVER_VERSION", at)),
-                device_name: Some(observed(name, "OpenCL / clGetDeviceInfo", "CL_DEVICE_NAME", at)),
+                version: observed(
+                    version,
+                    "OpenCL / clGetDeviceInfo",
+                    "CL_DEVICE_VERSION (associação por CL_DEVICE_LUID_KHR)",
+                    at,
+                ),
+                driver_version: Some(observed(
+                    driver,
+                    "OpenCL / clGetDeviceInfo",
+                    "CL_DRIVER_VERSION",
+                    at,
+                )),
+                device_name: Some(observed(
+                    name,
+                    "OpenCL / clGetDeviceInfo",
+                    "CL_DEVICE_NAME",
+                    at,
+                )),
                 extensions,
             },
             Err(reason) => compute_api_unavailable("opencl", at, &reason),
@@ -3969,9 +4007,16 @@ mod windows {
             let luid_ptr = symbol(b"cuDeviceGetLuid\0");
             let name_ptr = symbol(b"cuDeviceGetName\0");
             let version_ptr = symbol(b"cuDriverGetVersion\0");
-            if [init_ptr, count_ptr, get_ptr, luid_ptr, name_ptr, version_ptr]
-                .iter()
-                .any(|pointer| pointer.is_null())
+            if [
+                init_ptr,
+                count_ptr,
+                get_ptr,
+                luid_ptr,
+                name_ptr,
+                version_ptr,
+            ]
+            .iter()
+            .any(|pointer| pointer.is_null())
             {
                 return Err("O driver NVIDIA não expôs todas as funções CUDA necessárias, incluindo cuDeviceGetLuid.".into());
             }
@@ -3989,7 +4034,9 @@ mod windows {
             let mut count = 0i32;
             let status = unsafe { get_count(&mut count) };
             if status != 0 || count <= 0 {
-                return Err(format!("cuDeviceGetCount não enumerou GPUs CUDA (CUDA_ERROR {status})."));
+                return Err(format!(
+                    "cuDeviceGetCount não enumerou GPUs CUDA (CUDA_ERROR {status})."
+                ));
             }
             let mut driver_version = 0i32;
             let status = unsafe { get_version(&mut driver_version) };
@@ -4022,12 +4069,19 @@ mod windows {
                 if status != 0 {
                     return Err(format!("cuDeviceGetName falhou (CUDA_ERROR {status})."));
                 }
-                let length = name.iter().position(|byte| *byte == 0).unwrap_or(name.len());
-                let bytes = name[..length].iter().map(|byte| *byte as u8).collect::<Vec<_>>();
+                let length = name
+                    .iter()
+                    .position(|byte| *byte == 0)
+                    .unwrap_or(name.len());
+                let bytes = name[..length]
+                    .iter()
+                    .map(|byte| *byte as u8)
+                    .collect::<Vec<_>>();
                 matched_name = Some(String::from_utf8_lossy(&bytes).trim().to_string());
             }
             let name = matched_name.ok_or_else(|| {
-                "Nenhum dispositivo CUDA pôde ser associado ao adaptador DXGI pelo LUID.".to_string()
+                "Nenhum dispositivo CUDA pôde ser associado ao adaptador DXGI pelo LUID."
+                    .to_string()
             })?;
             Ok((version, name))
         })();
@@ -4036,7 +4090,12 @@ mod windows {
         match result {
             Ok((version, name)) => ComputeApiInfo {
                 api: "cuda".into(),
-                version: observed(version, "CUDA Driver API", "cuDriverGetVersion (associação por cuDeviceGetLuid)", at),
+                version: observed(
+                    version,
+                    "CUDA Driver API",
+                    "cuDriverGetVersion (associação por cuDeviceGetLuid)",
+                    at,
+                ),
                 driver_version: None,
                 device_name: Some(observed(name, "CUDA Driver API", "cuDeviceGetName", at)),
                 extensions: Vec::new(),
