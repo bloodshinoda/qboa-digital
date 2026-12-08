@@ -240,18 +240,14 @@ fn decode_process_output(bytes: &[u8]) -> String {
             little_endian_zeroes += usize::from(pair[1] == 0);
             big_endian_zeroes += usize::from(pair[0] == 0);
         }
-        if little_endian_zeroes * 4 >= pair_count * 3
-            && big_endian_zeroes * 4 <= pair_count
-        {
+        if little_endian_zeroes * 4 >= pair_count * 3 && big_endian_zeroes * 4 <= pair_count {
             let wide = bytes
                 .chunks_exact(2)
                 .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
                 .collect::<Vec<_>>();
             return String::from_utf16_lossy(&wide);
         }
-        if big_endian_zeroes * 4 >= pair_count * 3
-            && little_endian_zeroes * 4 <= pair_count
-        {
+        if big_endian_zeroes * 4 >= pair_count * 3 && little_endian_zeroes * 4 <= pair_count {
             let wide = bytes
                 .chunks_exact(2)
                 .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
