@@ -4001,9 +4001,7 @@ mod windows {
             }
             match name_matches.len() {
                 0 => Err("Nenhum dispositivo OpenCL pôde ser associado ao adaptador DXGI por LUID ou pela combinação de fabricante PCI e nome exato do adaptador.".into()),
-                1 => {
-                    name_matches.remove(0)
-                }
+                1 => Ok(name_matches.remove(0))
                 _ => Err("Mais de um dispositivo OpenCL corresponde ao fabricante PCI e nome do adaptador; associação ambígua.".into()),
             }
         })();
