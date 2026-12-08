@@ -9,7 +9,7 @@ use crate::technical_inventory::{
     CpuArchitecture, CpuCategory, CpuInstructionSet, DeviceKind, DisplayCategory,
     DisplayColorProfile, DisplayColorProfileFormat, DisplayColorProfileScope, DisplayColorProfiles,
     DisplayConnectionState, DisplayInfo, DisplayMode, FirmwareCategory, FirmwareMode,
-    GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo, InventoryConfidence,
+    ComputeApiInfo, GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo, InventoryConfidence,
     InventoryIssue, InventorySource, InventoryValueState, MachineIdentity, MemoryCategory,
     MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo, Observed,
     OsArchitecture, PnpDeviceState, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory,
@@ -3340,6 +3340,7 @@ mod windows {
         is_primary: bool,
         active_outputs: u32,
         graphics_apis: Vec<GraphicsApiInfo>,
+        compute_apis: Vec<ComputeApiInfo>,
     }
 
     fn d3d_feature_level_name(level: u32) -> Option<&'static str> {
@@ -3761,6 +3762,286 @@ mod windows {
                 glsl_version: None,
             },
             Err(reason) => unavailable_api(&reason),
+        }
+    }
+
+    fn compute_api_unavailable(api: &str, at: &str, reason: &str) -> ComputeApiInfo {
+        ComputeApiInfo {
+            api: api.into(),
+            version: unavailable(at, reason),
+            driver_version: None,
+            device_name: None,
+            extensions: Vec::new(),
+        }
+    }
+
+    fn compute_luid_matches(candidate: &[u8; 8], expected: &[u8; 8]) -> bool {
+        candidate == expected
+    }
+
+    fn cuda_driver_api_version(version: i32) -> Option<String> {
+        if version <= 0 {
+            return None;
+        }
+        let major = version / 1000;
+        let minor = (version % 1000) / 10;
+        (major > 0).then(|| format!("{major}.{minor}"))
+    }
+
+    fn query_opencl_capabilities(expected_luid: [u8; 8], at: &str) -> ComputeApiInfo {
+        type ClPlatformId = *mut c_void;
+        type ClDeviceId = *mut c_void;
+        type ClGetPlatformIds = unsafe extern "system" fn(u32, *mut ClPlatformId, *mut u32) -> i32;
+        type ClGetDeviceIds =
+            unsafe extern "system" fn(ClPlatformId, u64, u32, *mut ClDeviceId, *mut u32) -> i32;
+        type ClGetDeviceInfo =
+            unsafe extern "system" fn(ClDeviceId, u32, usize, *mut c_void, *mut usize) -> i32;
+
+        const CL_SUCCESS: i32 = 0;
+        const CL_DEVICE_NOT_FOUND: i32 = -1;
+        const CL_DEVICE_NAME: u32 = 0x102B;
+        const CL_DRIVER_VERSION: u32 = 0x102D;
+        const CL_DEVICE_VERSION: u32 = 0x102F;
+        const CL_DEVICE_EXTENSIONS: u32 = 0x1030;
+        const CL_DEVICE_LUID_VALID_KHR: u32 = 0x106C;
+        const CL_DEVICE_LUID_KHR: u32 = 0x106D;
+
+        let module = unsafe { LoadLibraryW(wide("OpenCL.dll").as_ptr()) };
+        if module == 0 {
+            return compute_api_unavailable(
+                "opencl",
+                at,
+                "O loader OpenCL (OpenCL.dll) não está disponível.",
+            );
+        }
+
+        let result = (|| -> Result<(String, String, String, Vec<String>), String> {
+            let platform_ptr = unsafe { get_proc_address(module, b"clGetPlatformIDs\0".as_ptr()) };
+            let device_ptr = unsafe { get_proc_address(module, b"clGetDeviceIDs\0".as_ptr()) };
+            let info_ptr = unsafe { get_proc_address(module, b"clGetDeviceInfo\0".as_ptr()) };
+            if platform_ptr.is_null() || device_ptr.is_null() || info_ptr.is_null() {
+                return Err("O loader OpenCL não expôs as funções de enumeração necessárias.".into());
+            }
+            let get_platforms: ClGetPlatformIds = unsafe { std::mem::transmute(platform_ptr) };
+            let get_devices: ClGetDeviceIds = unsafe { std::mem::transmute(device_ptr) };
+            let get_info: ClGetDeviceInfo = unsafe { std::mem::transmute(info_ptr) };
+
+            let mut platform_count = 0u32;
+            let status = unsafe { get_platforms(0, ptr::null_mut(), &mut platform_count) };
+            if status != CL_SUCCESS || platform_count == 0 {
+                return Err(format!(
+                    "OpenCL não enumerou plataformas (clGetPlatformIDs: {status})."
+                ));
+            }
+            let mut platforms = vec![ptr::null_mut(); platform_count as usize];
+            let status = unsafe {
+                get_platforms(platform_count, platforms.as_mut_ptr(), ptr::null_mut())
+            };
+            if status != CL_SUCCESS {
+                return Err(format!("A enumeração de plataformas OpenCL falhou ({status})."));
+            }
+
+            let read_string = |device: ClDeviceId, key: u32| -> Result<String, String> {
+                let mut size = 0usize;
+                let status = unsafe {
+                    get_info(device, key, 0, ptr::null_mut(), &mut size)
+                };
+                if status != CL_SUCCESS || size == 0 || size > 1024 * 1024 {
+                    return Err(format!("clGetDeviceInfo(0x{key:04X}) não informou tamanho válido ({status})."));
+                }
+                let mut bytes = vec![0u8; size];
+                let status = unsafe {
+                    get_info(device, key, size, bytes.as_mut_ptr().cast(), ptr::null_mut())
+                };
+                if status != CL_SUCCESS {
+                    return Err(format!("clGetDeviceInfo(0x{key:04X}) falhou ({status})."));
+                }
+                while bytes.last() == Some(&0) {
+                    bytes.pop();
+                }
+                let value = String::from_utf8_lossy(&bytes).trim().to_string();
+                if value.is_empty() {
+                    Err(format!("clGetDeviceInfo(0x{key:04X}) retornou texto vazio."))
+                } else {
+                    Ok(value)
+                }
+            };
+
+            let mut matches = Vec::new();
+            for platform in platforms {
+                let mut device_count = 0u32;
+                let status = unsafe {
+                    get_devices(platform, u64::MAX, 0, ptr::null_mut(), &mut device_count)
+                };
+                if status == CL_DEVICE_NOT_FOUND || device_count == 0 {
+                    continue;
+                }
+                if status != CL_SUCCESS {
+                    continue;
+                }
+                let mut devices = vec![ptr::null_mut(); device_count as usize];
+                let status = unsafe {
+                    get_devices(platform, u64::MAX, device_count, devices.as_mut_ptr(), ptr::null_mut())
+                };
+                if status != CL_SUCCESS {
+                    continue;
+                }
+                for device in devices {
+                    let mut luid_valid = 0u32;
+                    let valid_status = unsafe {
+                        get_info(
+                            device,
+                            CL_DEVICE_LUID_VALID_KHR,
+                            std::mem::size_of::<u32>(),
+                            (&mut luid_valid as *mut u32).cast(),
+                            ptr::null_mut(),
+                        )
+                    };
+                    if valid_status != CL_SUCCESS || luid_valid == 0 {
+                        continue;
+                    }
+                    let mut luid = [0u8; 8];
+                    let luid_status = unsafe {
+                        get_info(
+                            device,
+                            CL_DEVICE_LUID_KHR,
+                            luid.len(),
+                            luid.as_mut_ptr().cast(),
+                            ptr::null_mut(),
+                        )
+                    };
+                    if luid_status != CL_SUCCESS || !compute_luid_matches(&luid, &expected_luid) {
+                        continue;
+                    }
+                    let version = read_string(device, CL_DEVICE_VERSION)?;
+                    let driver = read_string(device, CL_DRIVER_VERSION)?;
+                    let name = read_string(device, CL_DEVICE_NAME)?;
+                    let extensions = read_string(device, CL_DEVICE_EXTENSIONS)
+                        .unwrap_or_default()
+                        .split_ascii_whitespace()
+                        .map(str::to_string)
+                        .collect::<Vec<_>>();
+                    matches.push((version, driver, name, extensions));
+                }
+            }
+            match matches.len() {
+                0 => Err("Nenhum dispositivo OpenCL pôde ser associado ao adaptador DXGI pelo LUID válido (cl_khr_device_uuid).".into()),
+                1 => Ok(matches.remove(0)),
+                _ => Err("Mais de um dispositivo OpenCL corresponde ao LUID do adaptador DXGI; associação ambígua.".into()),
+            }
+        })();
+
+        unsafe { FreeLibrary(module) };
+        match result {
+            Ok((version, driver, name, extensions)) => ComputeApiInfo {
+                api: "opencl".into(),
+                version: observed(version, "OpenCL / clGetDeviceInfo", "CL_DEVICE_VERSION (associação por CL_DEVICE_LUID_KHR)", at),
+                driver_version: Some(observed(driver, "OpenCL / clGetDeviceInfo", "CL_DRIVER_VERSION", at)),
+                device_name: Some(observed(name, "OpenCL / clGetDeviceInfo", "CL_DEVICE_NAME", at)),
+                extensions,
+            },
+            Err(reason) => compute_api_unavailable("opencl", at, &reason),
+        }
+    }
+
+    fn query_cuda_capabilities(expected_luid: [u8; 8], at: &str) -> ComputeApiInfo {
+        type CuInit = unsafe extern "system" fn(u32) -> i32;
+        type CuDeviceGetCount = unsafe extern "system" fn(*mut i32) -> i32;
+        type CuDeviceGet = unsafe extern "system" fn(*mut i32, i32) -> i32;
+        type CuDeviceGetLuid = unsafe extern "system" fn(*mut i8, *mut u32, i32) -> i32;
+        type CuDeviceGetName = unsafe extern "system" fn(*mut i8, i32, i32) -> i32;
+        type CuDriverGetVersion = unsafe extern "system" fn(*mut i32) -> i32;
+
+        let module = unsafe { LoadLibraryW(wide("nvcuda.dll").as_ptr()) };
+        if module == 0 {
+            return compute_api_unavailable(
+                "cuda",
+                at,
+                "O driver CUDA (nvcuda.dll) não está disponível para este adaptador NVIDIA.",
+            );
+        }
+
+        let result = (|| -> Result<(String, String), String> {
+            let symbol = |name: &'static [u8]| unsafe { get_proc_address(module, name.as_ptr()) };
+            let init_ptr = symbol(b"cuInit\0");
+            let count_ptr = symbol(b"cuDeviceGetCount\0");
+            let get_ptr = symbol(b"cuDeviceGet\0");
+            let luid_ptr = symbol(b"cuDeviceGetLuid\0");
+            let name_ptr = symbol(b"cuDeviceGetName\0");
+            let version_ptr = symbol(b"cuDriverGetVersion\0");
+            if [init_ptr, count_ptr, get_ptr, luid_ptr, name_ptr, version_ptr]
+                .iter()
+                .any(|pointer| pointer.is_null())
+            {
+                return Err("O driver NVIDIA não expôs todas as funções CUDA necessárias, incluindo cuDeviceGetLuid.".into());
+            }
+            let init: CuInit = unsafe { std::mem::transmute(init_ptr) };
+            let get_count: CuDeviceGetCount = unsafe { std::mem::transmute(count_ptr) };
+            let get_device: CuDeviceGet = unsafe { std::mem::transmute(get_ptr) };
+            let get_luid: CuDeviceGetLuid = unsafe { std::mem::transmute(luid_ptr) };
+            let get_name: CuDeviceGetName = unsafe { std::mem::transmute(name_ptr) };
+            let get_version: CuDriverGetVersion = unsafe { std::mem::transmute(version_ptr) };
+
+            let status = unsafe { init(0) };
+            if status != 0 {
+                return Err(format!("cuInit falhou (CUDA_ERROR {status})."));
+            }
+            let mut count = 0i32;
+            let status = unsafe { get_count(&mut count) };
+            if status != 0 || count <= 0 {
+                return Err(format!("cuDeviceGetCount não enumerou GPUs CUDA (CUDA_ERROR {status})."));
+            }
+            let mut driver_version = 0i32;
+            let status = unsafe { get_version(&mut driver_version) };
+            if status != 0 {
+                return Err(format!("cuDriverGetVersion falhou (CUDA_ERROR {status})."));
+            }
+            let version = cuda_driver_api_version(driver_version)
+                .ok_or_else(|| "O driver CUDA retornou versão inválida.".to_string())?;
+
+            let mut matched_name = None;
+            for ordinal in 0..count {
+                let mut device = 0i32;
+                if unsafe { get_device(&mut device, ordinal) } != 0 {
+                    continue;
+                }
+                let mut luid = [0i8; 8];
+                let mut node_mask = 0u32;
+                if unsafe { get_luid(luid.as_mut_ptr(), &mut node_mask, device) } != 0 {
+                    continue;
+                }
+                let luid = luid.map(|byte| byte as u8);
+                if !compute_luid_matches(&luid, &expected_luid) {
+                    continue;
+                }
+                if matched_name.is_some() {
+                    return Err("Mais de um dispositivo CUDA corresponde ao LUID do adaptador DXGI; associação ambígua.".into());
+                }
+                let mut name = [0i8; 256];
+                let status = unsafe { get_name(name.as_mut_ptr(), name.len() as i32, device) };
+                if status != 0 {
+                    return Err(format!("cuDeviceGetName falhou (CUDA_ERROR {status})."));
+                }
+                let length = name.iter().position(|byte| *byte == 0).unwrap_or(name.len());
+                let bytes = name[..length].iter().map(|byte| *byte as u8).collect::<Vec<_>>();
+                matched_name = Some(String::from_utf8_lossy(&bytes).trim().to_string());
+            }
+            let name = matched_name.ok_or_else(|| {
+                "Nenhum dispositivo CUDA pôde ser associado ao adaptador DXGI pelo LUID.".to_string()
+            })?;
+            Ok((version, name))
+        })();
+
+        unsafe { FreeLibrary(module) };
+        match result {
+            Ok((version, name)) => ComputeApiInfo {
+                api: "cuda".into(),
+                version: observed(version, "CUDA Driver API", "cuDriverGetVersion (associação por cuDeviceGetLuid)", at),
+                driver_version: None,
+                device_name: Some(observed(name, "CUDA Driver API", "cuDeviceGetName", at)),
+                extensions: Vec::new(),
+            },
+            Err(reason) => compute_api_unavailable("cuda", at, &reason),
         }
     }
 
@@ -4186,6 +4467,7 @@ mod windows {
                 is_primary: false,
                 active_outputs: 0,
                 graphics_apis: Vec::new(),
+                compute_apis: Vec::new(),
             });
         }
 
@@ -4284,6 +4566,10 @@ mod windows {
         let mut graphics_apis = query_d3d_capabilities(&adapter, &collected_at);
         let expected_luid = dxgi_luid_bytes(adapter_luid.low_part, adapter_luid.high_part);
         graphics_apis.push(query_vulkan_capabilities(expected_luid, &collected_at));
+        let mut compute_apis = vec![query_opencl_capabilities(expected_luid, &collected_at)];
+        if vendor_id == 0x10DE {
+            compute_apis.push(query_cuda_capabilities(expected_luid, &collected_at));
+        }
         let mut active_outputs = 0u32;
         let mut is_primary = false;
         for index in 0..64 {
@@ -4317,6 +4603,7 @@ mod windows {
             is_primary,
             active_outputs,
             graphics_apis,
+            compute_apis,
         })
     }
 
@@ -4649,6 +4936,11 @@ mod windows {
                         .as_ref()
                         .and_then(|details| details.as_ref().ok())
                         .map(|details| details.graphics_apis.clone())
+                        .unwrap_or_default(),
+                    compute_apis: adapter_details
+                        .as_ref()
+                        .and_then(|details| details.as_ref().ok())
+                        .map(|details| details.compute_apis.clone())
                         .unwrap_or_default(),
                 });
             }
@@ -5998,6 +6290,21 @@ mod windows {
                 dxgi_luid_bytes(0x12345678, 0x10203040),
                 [0x78, 0x56, 0x34, 0x12, 0x40, 0x30, 0x20, 0x10]
             );
+        }
+
+        #[test]
+        fn compute_capability_matching_uses_the_complete_luid() {
+            let expected = [1, 2, 3, 4, 5, 6, 7, 8];
+            assert!(compute_luid_matches(&expected, &expected));
+            assert!(!compute_luid_matches(&expected, &[1, 2, 3, 4, 5, 6, 7, 9]));
+        }
+
+        #[test]
+        fn decodes_cuda_driver_api_version_components() {
+            assert_eq!(cuda_driver_api_version(12080).as_deref(), Some("12.8"));
+            assert_eq!(cuda_driver_api_version(11040).as_deref(), Some("11.4"));
+            assert_eq!(cuda_driver_api_version(0), None);
+            assert_eq!(cuda_driver_api_version(-1), None);
         }
 
         #[test]
