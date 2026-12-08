@@ -801,6 +801,20 @@ pub struct GpuAdapterInfo {
     /// Capacidades consultadas e associadas especificamente a este adaptador.
     #[serde(default)]
     pub graphics_apis: Vec<GraphicsApiInfo>,
+    /// APIs de computação consultadas e associadas especificamente a este adaptador.
+    #[serde(default)]
+    pub compute_apis: Vec<ComputeApiInfo>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct ComputeApiInfo {
+    pub api: String,
+    pub version: Observed<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver_version: Option<Observed<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<Observed<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
