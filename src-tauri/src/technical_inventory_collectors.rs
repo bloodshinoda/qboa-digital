@@ -3934,23 +3934,22 @@ mod windows {
                             ptr::null_mut(),
                         )
                     };
-                    let name_association = if vendor_status == CL_SUCCESS
-                        && vendor_id == expected_vendor_id
-                    {
-                        if device_name.as_deref().is_some_and(|name| {
-                            graphics_renderer_matches(name, expected_adapter_name)
-                        }) {
-                            Some("CL_DEVICE_VENDOR_ID + CL_DEVICE_NAME")
-                        } else if board_name.as_deref().is_some_and(|name| {
-                            graphics_renderer_matches(name, expected_adapter_name)
-                        }) {
-                            Some("CL_DEVICE_VENDOR_ID + CL_DEVICE_BOARD_NAME_AMD")
+                    let name_association =
+                        if vendor_status == CL_SUCCESS && vendor_id == expected_vendor_id {
+                            if device_name.as_deref().is_some_and(|name| {
+                                graphics_renderer_matches(name, expected_adapter_name)
+                            }) {
+                                Some("CL_DEVICE_VENDOR_ID + CL_DEVICE_NAME")
+                            } else if board_name.as_deref().is_some_and(|name| {
+                                graphics_renderer_matches(name, expected_adapter_name)
+                            }) {
+                                Some("CL_DEVICE_VENDOR_ID + CL_DEVICE_BOARD_NAME_AMD")
+                            } else {
+                                None
+                            }
                         } else {
                             None
-                        }
-                    } else {
-                        None
-                    };
+                        };
                     let mut luid_valid = 0u32;
                     let valid_status = unsafe {
                         get_info(
