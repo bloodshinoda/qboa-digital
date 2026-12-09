@@ -3833,8 +3833,8 @@ mod windows {
         }
 
         let attributes_vtable = unsafe { *(attributes as *mut *mut *mut c_void) };
-        // IMFAttributes::SetBlob é o método de índice 25 após IUnknown.
-        let set_blob: SetBlob = unsafe { std::mem::transmute(*attributes_vtable.add(25)) };
+        // IMFAttributes::SetBlob é o método de índice 26 na vtable completa.
+        let set_blob: SetBlob = unsafe { std::mem::transmute(*attributes_vtable.add(26)) };
         let release_attributes: Release =
             unsafe { std::mem::transmute(*attributes_vtable.add(2)) };
         let set_result = unsafe {
