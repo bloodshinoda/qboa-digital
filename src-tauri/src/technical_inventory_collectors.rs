@@ -3536,7 +3536,7 @@ mod windows {
         adapter: &::windows::Win32::Graphics::Dxgi::IDXGIAdapter1,
         at: &str,
     ) -> Vec<VideoCodecInfo> {
-        use ::windows::core::GUID;
+        use ::windows::core::{GUID, Interface};
 
         type D3d11CreateDevice = unsafe extern "system" fn(
             *mut c_void, i32, isize, u32, *const u32, u32, u32,
@@ -3640,7 +3640,10 @@ mod windows {
                 GUID::from_u128(0x5b11d51b_2f4c_4452_bcc3_09f2a1160cc0),
                 GUID::from_u128(0x107af0e0_ef1a_4d19_aba8_67a163073d13),
             ], &[103, 104]),
-            ("vp9", &[GUID::from_u128(0x463707f8_a1d0_4585_876d_83aa6d60b89e)], &[103, 104]),
+            ("vp9", &[
+                GUID::from_u128(0x463707f8_a1d0_4585_876d_83aa6d60b89e),
+                GUID::from_u128(0xa4c749ef_6ecf_48aa_8448_50a7a1165ff7),
+            ], &[103, 104]),
             ("av1", &[GUID::from_u128(0xb8be4ccb_cf53_46ba_8d59_d6b8a6da5d2a)], &[103, 104]),
         ];
 
