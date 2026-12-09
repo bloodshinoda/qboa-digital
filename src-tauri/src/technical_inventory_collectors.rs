@@ -13,7 +13,7 @@ use crate::technical_inventory::{
     InventoryIssue, InventorySource, InventoryValueState, MachineIdentity, MemoryCategory,
     MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo, Observed,
     OsArchitecture, PnpDeviceState, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory,
-    TpmInfo,
+    TpmInfo, VideoCodecInfo,
 };
 use std::time::Instant;
 
@@ -3341,6 +3341,7 @@ mod windows {
         active_outputs: u32,
         graphics_apis: Vec<GraphicsApiInfo>,
         compute_apis: Vec<ComputeApiInfo>,
+        video_codecs: Vec<VideoCodecInfo>,
     }
 
     fn d3d_feature_level_name(level: u32) -> Option<&'static str> {
@@ -3528,6 +3529,165 @@ mod windows {
                 glsl_version: None,
             },
         ]
+    }
+
+
+    fn query_video_decode_capabilities(
+        adapter: &::windows::Win32::Graphics::Dxgi::IDXGIAdapter1,
+        at: &str,
+    ) -> Vec<VideoCodecInfo> {
+        use ::windows::core::GUID;
+
+        type D3d11CreateDevice = unsafe extern "system" fn(
+            *mut c_void, i32, isize, u32, *const u32, u32, u32,
+            *mut *mut c_void, *mut u32, *mut *mut c_void,
+        ) -> i32;
+        type QueryInterface = unsafe extern "system" fn(
+            *mut c_void, *const GUID, *mut *mut c_void,
+        ) -> i32;
+        type Release = unsafe extern "system" fn(*mut c_void) -> u32;
+        type GetProfileCount = unsafe extern "system" fn(*mut c_void) -> u32;
+        type GetProfile = unsafe extern "system" fn(*mut c_void, u32, *mut GUID) -> i32;
+        type CheckFormat = unsafe extern "system" fn(
+            *mut c_void, *const GUID, u32, *mut i32,
+        ) -> i32;
+
+        let unavailable_codecs = |reason: &str| {
+            ["h264", "hevc", "vp9", "av1"]
+                .into_iter()
+                .map(|codec| VideoCodecInfo {
+                    codec: codec.into(),
+                    decode_supported: unavailable(at, reason),
+                    encode_supported: unavailable(
+                        at,
+                        "A consulta de codificação por hardware será adicionada em etapa separada.",
+                    ),
+                    decode_profiles: Vec::new(),
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let module = unsafe { LoadLibraryW(wide("d3d11.dll").as_ptr()) };
+        if module == 0 {
+            return unavailable_codecs("O runtime Direct3D 11 não pôde ser carregado.");
+        }
+        let address = unsafe { get_proc_address(module, b"D3D11CreateDevice\\0".as_ptr()) };
+        if address.is_null() {
+            unsafe { FreeLibrary(module) };
+            return unavailable_codecs("D3D11CreateDevice não está exportada pelo runtime.");
+        }
+
+        let create_device: D3d11CreateDevice = unsafe { std::mem::transmute(address) };
+        let feature_levels = [0xC200, 0xC100, 0xC000, 0xB100, 0xB000, 0xA100, 0xA000];
+        let mut device = ptr::null_mut();
+        let mut selected_level = 0u32;
+        let result = unsafe {
+            create_device(
+                adapter.as_raw(), 0, 0, 0, feature_levels.as_ptr(),
+                feature_levels.len() as u32, 7, &mut device,
+                &mut selected_level, ptr::null_mut(),
+            )
+        };
+        if result < 0 || device.is_null() {
+            unsafe { FreeLibrary(module) };
+            return unavailable_codecs(&format!(
+                "Não foi possível criar dispositivo D3D11 para consultar vídeo (HRESULT 0x{:08X}).",
+                result as u32
+            ));
+        }
+
+        const IID_ID3D11_VIDEO_DEVICE: GUID =
+            GUID::from_u128(0x10ec4d5b_975a_4689_b9e4_d0aac30fe333);
+        let unknown_vtable = unsafe { *(device as *mut *mut *mut c_void) };
+        let query_interface: QueryInterface = unsafe { std::mem::transmute(*unknown_vtable) };
+        let release_device: Release = unsafe { std::mem::transmute(*unknown_vtable.add(2)) };
+        let mut video_device = ptr::null_mut();
+        let query_result = unsafe {
+            query_interface(device, &IID_ID3D11_VIDEO_DEVICE, &mut video_device)
+        };
+        if query_result < 0 || video_device.is_null() {
+            unsafe {
+                release_device(device);
+                FreeLibrary(module);
+            }
+            return unavailable_codecs(
+                "O driver não expôs ID3D11VideoDevice para este adaptador.",
+            );
+        }
+
+        let video_vtable = unsafe { *(video_device as *mut *mut *mut c_void) };
+        // ID3D11VideoDevice: slots 11/12/13 após os três métodos IUnknown.
+        let get_profile_count: GetProfileCount =
+            unsafe { std::mem::transmute(*video_vtable.add(11)) };
+        let get_profile: GetProfile =
+            unsafe { std::mem::transmute(*video_vtable.add(12)) };
+        let check_format: CheckFormat =
+            unsafe { std::mem::transmute(*video_vtable.add(13)) };
+        let release_video: Release = unsafe { std::mem::transmute(*video_vtable.add(2)) };
+
+        let profile_count = unsafe { get_profile_count(video_device) }.min(4096);
+        let mut profiles = Vec::with_capacity(profile_count as usize);
+        for index in 0..profile_count {
+            let mut profile = GUID::zeroed();
+            if unsafe { get_profile(video_device, index, &mut profile) } >= 0 {
+                profiles.push(profile);
+            }
+        }
+
+        let codec_profiles: [(&str, &[GUID], &[u32]); 4] = [
+            ("h264", &[GUID::from_u128(0x1b81be68_a0c7_11d3_b984_00c04f2e73c5)], &[103]),
+            ("hevc", &[
+                GUID::from_u128(0x5b11d51b_2f4c_4452_bcc3_09f2a1160cc0),
+                GUID::from_u128(0x107af0e0_ef1a_4d19_aba8_67a163073d13),
+            ], &[103, 104]),
+            ("vp9", &[GUID::from_u128(0x463707f8_a1d0_4585_876d_83aa6d60b89e)], &[103, 104]),
+            ("av1", &[GUID::from_u128(0xb8be4ccb_cf53_46ba_8d59_d6b8a6da5d2a)], &[103, 104]),
+        ];
+
+        let mut codecs = Vec::with_capacity(codec_profiles.len());
+        for (codec, known_profiles, formats) in codec_profiles {
+            let mut matched_profiles = Vec::new();
+            for known in known_profiles {
+                if profiles.iter().any(|profile| profile == known) {
+                    let mut format_supported = false;
+                    for format in formats {
+                        let mut supported = 0i32;
+                        if unsafe {
+                            check_format(video_device, known, *format, &mut supported)
+                        } >= 0 && supported != 0
+                        {
+                            format_supported = true;
+                            break;
+                        }
+                    }
+                    if format_supported {
+                        matched_profiles.push(format!("{known:?}"));
+                    }
+                }
+            }
+            let decode_supported = observed(
+                !matched_profiles.is_empty(),
+                "Direct3D 11 Video / ID3D11VideoDevice",
+                "GetVideoDecoderProfile + CheckVideoDecoderFormat",
+                at,
+            );
+            codecs.push(VideoCodecInfo {
+                codec: codec.into(),
+                decode_supported,
+                encode_supported: unavailable(
+                    at,
+                    "Codificação por hardware ainda não consultada; será identificada via Media Foundation.",
+                ),
+                decode_profiles: matched_profiles,
+            });
+        }
+
+        unsafe {
+            release_video(video_device);
+            release_device(device);
+            FreeLibrary(module);
+        }
+        codecs
     }
 
     fn dxgi_luid_bytes(low_part: u32, high_part: i32) -> [u8; 8] {
@@ -4596,6 +4756,7 @@ mod windows {
                 active_outputs: 0,
                 graphics_apis: Vec::new(),
                 compute_apis: Vec::new(),
+                video_codecs: Vec::new(),
             });
         }
 
@@ -4708,6 +4869,7 @@ mod windows {
             vendor_id,
             &collected_at,
         )];
+        let video_codecs = query_video_decode_capabilities(&adapter, &collected_at);
         if vendor_id == 0x10DE {
             compute_apis.push(query_cuda_capabilities(expected_luid, &collected_at));
         }
@@ -4745,6 +4907,7 @@ mod windows {
             active_outputs,
             graphics_apis,
             compute_apis,
+            video_codecs,
         })
     }
 
@@ -5082,6 +5245,11 @@ mod windows {
                         .as_ref()
                         .and_then(|details| details.as_ref().ok())
                         .map(|details| details.compute_apis.clone())
+                        .unwrap_or_default(),
+                    video_codecs: adapter_details
+                        .as_ref()
+                        .and_then(|details| details.as_ref().ok())
+                        .map(|details| details.video_codecs.clone())
                         .unwrap_or_default(),
                 });
             }
