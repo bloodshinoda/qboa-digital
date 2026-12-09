@@ -3716,6 +3716,218 @@ mod windows {
         codecs
     }
 
+    fn query_video_encode_capabilities(
+        adapter: &::windows::Win32::Graphics::Dxgi::IDXGIAdapter1,
+        at: &str,
+    ) -> Vec<(String, Observed<bool>)> {
+        use ::windows::core::GUID;
+        use ::windows::Win32::System::Com::CoTaskMemFree;
+
+        type MfStartup = unsafe extern "system" fn(u32, u32) -> i32;
+        type MfShutdown = unsafe extern "system" fn() -> i32;
+        type MfCreateAttributes = unsafe extern "system" fn(*mut *mut c_void, u32) -> i32;
+        type MftEnum2 = unsafe extern "system" fn(
+            GUID,
+            u32,
+            *const MftRegisterTypeInfo,
+            *const MftRegisterTypeInfo,
+            *mut c_void,
+            *mut *mut *mut c_void,
+            *mut u32,
+        ) -> i32;
+        type SetBlob = unsafe extern "system" fn(
+            *mut c_void,
+            *const GUID,
+            *const u8,
+            u32,
+        ) -> i32;
+        type Release = unsafe extern "system" fn(*mut c_void) -> u32;
+
+        #[repr(C)]
+        struct MftRegisterTypeInfo {
+            major_type: GUID,
+            subtype: GUID,
+        }
+
+        let unavailable_codecs = |reason: &str| {
+            ["h264", "hevc", "vp9", "av1"]
+                .into_iter()
+                .map(|codec| (codec.to_string(), unavailable(at, reason)))
+                .collect::<Vec<_>>()
+        };
+
+        let module = unsafe { LoadLibraryW(wide("mfplat.dll").as_ptr()) };
+        if module == 0 {
+            return unavailable_codecs("Media Foundation (mfplat.dll) não pôde ser carregado.");
+        }
+
+        let startup_address = unsafe { get_proc_address(module, b"MFStartup\0".as_ptr()) };
+        let shutdown_address = unsafe { get_proc_address(module, b"MFShutdown\0".as_ptr()) };
+        let create_attributes_address =
+            unsafe { get_proc_address(module, b"MFCreateAttributes\0".as_ptr()) };
+        let enum_address = unsafe { get_proc_address(module, b"MFTEnum2\0".as_ptr()) };
+        if startup_address.is_null()
+            || shutdown_address.is_null()
+            || create_attributes_address.is_null()
+            || enum_address.is_null()
+        {
+            unsafe { FreeLibrary(module) };
+            return unavailable_codecs(
+                "A versão do Media Foundation não expõe todas as funções necessárias para enumerar encoders por adaptador.",
+            );
+        }
+
+        let startup: MfStartup = unsafe { std::mem::transmute(startup_address) };
+        let shutdown: MfShutdown = unsafe { std::mem::transmute(shutdown_address) };
+        let create_attributes: MfCreateAttributes =
+            unsafe { std::mem::transmute(create_attributes_address) };
+        let enum_mfts: MftEnum2 = unsafe { std::mem::transmute(enum_address) };
+
+        // MF_VERSION = 0x00020070; MFSTARTUP_FULL = 0.
+        let startup_result = unsafe { startup(0x0002_0070, 0) };
+        if startup_result < 0 {
+            unsafe { FreeLibrary(module) };
+            return unavailable_codecs(&format!(
+                "MFStartup falhou (HRESULT 0x{:08X}).",
+                startup_result as u32
+            ));
+        }
+
+        const MFT_ENUM_ADAPTER_LUID: GUID =
+            GUID::from_u128(0x1d39518c_e220_4da8_a07f_ba172552d6b1);
+        const MFT_CATEGORY_VIDEO_ENCODER: GUID =
+            GUID::from_u128(0xf79eac7d_e545_4387_bdee_d647d7bde42a);
+        const MF_MEDIA_TYPE_VIDEO: GUID =
+            GUID::from_u128(0x73646976_0000_0010_8000_00aa00389b71);
+
+        let adapter_desc = match unsafe { adapter.GetDesc1() } {
+            Ok(desc) => desc,
+            Err(error) => {
+                unsafe {
+                    shutdown();
+                    FreeLibrary(module);
+                }
+                return unavailable_codecs(&format!(
+                    "Não foi possível obter o LUID DXGI para enumerar encoders: {error}"
+                ));
+            }
+        };
+        let luid = adapter_desc.AdapterLuid;
+        let luid_bytes = [
+            luid.LowPart.to_le_bytes(),
+            luid.HighPart.to_le_bytes(),
+        ]
+        .concat();
+
+        let mut attributes = ptr::null_mut();
+        let create_result = unsafe { create_attributes(&mut attributes, 1) };
+        if create_result < 0 || attributes.is_null() {
+            unsafe {
+                shutdown();
+                FreeLibrary(module);
+            }
+            return unavailable_codecs(&format!(
+                "MFCreateAttributes falhou (HRESULT 0x{:08X}).",
+                create_result as u32
+            ));
+        }
+
+        let attributes_vtable = unsafe { *(attributes as *mut *mut *mut c_void) };
+        // IMFAttributes::SetBlob é o método de índice 25 após IUnknown.
+        let set_blob: SetBlob = unsafe { std::mem::transmute(*attributes_vtable.add(25)) };
+        let release_attributes: Release =
+            unsafe { std::mem::transmute(*attributes_vtable.add(2)) };
+        let set_result = unsafe {
+            set_blob(
+                attributes,
+                &MFT_ENUM_ADAPTER_LUID,
+                luid_bytes.as_ptr(),
+                luid_bytes.len() as u32,
+            )
+        };
+        if set_result < 0 {
+            unsafe {
+                release_attributes(attributes);
+                shutdown();
+                FreeLibrary(module);
+            }
+            return unavailable_codecs(&format!(
+                "Não foi possível restringir a enumeração ao LUID do adaptador (HRESULT 0x{:08X}).",
+                set_result as u32
+            ));
+        }
+
+        let codecs = [
+            ("h264", GUID::from_u128(0x34363248_0000_0010_8000_00aa00389b71)),
+            ("hevc", GUID::from_u128(0x43564548_0000_0010_8000_00aa00389b71)),
+            ("vp9", GUID::from_u128(0x30395056_0000_0010_8000_00aa00389b71)),
+            ("av1", GUID::from_u128(0x31305641_0000_0010_8000_00aa00389b71)),
+        ];
+        let mut results = Vec::with_capacity(codecs.len());
+        for (codec, subtype) in codecs {
+            let output_type = MftRegisterTypeInfo {
+                major_type: MF_MEDIA_TYPE_VIDEO,
+                subtype,
+            };
+            let mut activations: *mut *mut c_void = ptr::null_mut();
+            let mut count = 0u32;
+            let result = unsafe {
+                enum_mfts(
+                    MFT_CATEGORY_VIDEO_ENCODER,
+                    0x04 | 0x40, // HARDWARE | SORTANDFILTER
+                    ptr::null(),
+                    &output_type,
+                    attributes,
+                    &mut activations,
+                    &mut count,
+                )
+            };
+
+            if result >= 0 {
+                results.push((
+                    codec.to_string(),
+                    observed(
+                        count > 0,
+                        "Media Foundation / MFTEnum2",
+                        "MFT_CATEGORY_VIDEO_ENCODER + MFT_ENUM_FLAG_HARDWARE + MFT_ENUM_ADAPTER_LUID (saída codificada)",
+                        at,
+                    ),
+                ));
+            } else {
+                results.push((
+                    codec.to_string(),
+                    unavailable(
+                        at,
+                        &format!(
+                            "MFTEnum2 não conseguiu consultar este encoder (HRESULT 0x{:08X}).",
+                            result as u32
+                        ),
+                    ),
+                ));
+            }
+
+            if !activations.is_null() {
+                for index in 0..count {
+                    let activation = unsafe { *activations.add(index as usize) };
+                    if activation.is_null() {
+                        continue;
+                    }
+                    let vtable = unsafe { *(activation as *mut *mut *mut c_void) };
+                    let release: Release = unsafe { std::mem::transmute(*vtable.add(2)) };
+                    unsafe { release(activation) };
+                }
+                unsafe { CoTaskMemFree(Some(activations.cast())) };
+            }
+        }
+
+        unsafe {
+            release_attributes(attributes);
+            shutdown();
+            FreeLibrary(module);
+        }
+        results
+    }
+
     fn dxgi_luid_bytes(low_part: u32, high_part: i32) -> [u8; 8] {
         let mut bytes = [0u8; 8];
         bytes[..4].copy_from_slice(&low_part.to_le_bytes());
@@ -4895,7 +5107,16 @@ mod windows {
             vendor_id,
             &collected_at,
         )];
-        let video_codecs = query_video_decode_capabilities(&adapter, &collected_at);
+        let mut video_codecs = query_video_decode_capabilities(&adapter, &collected_at);
+        let encode_capabilities = query_video_encode_capabilities(&adapter, &collected_at);
+        for codec in &mut video_codecs {
+            if let Some((_, encode_supported)) = encode_capabilities
+                .iter()
+                .find(|(name, _)| name == &codec.codec)
+            {
+                codec.encode_supported = encode_supported.clone();
+            }
+        }
         if vendor_id == 0x10DE {
             compute_apis.push(query_cuda_capabilities(expected_luid, &collected_at));
         }
