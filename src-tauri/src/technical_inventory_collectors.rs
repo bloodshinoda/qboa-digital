@@ -3571,7 +3571,7 @@ mod windows {
         if module == 0 {
             return unavailable_codecs("O runtime Direct3D 11 não pôde ser carregado.");
         }
-        let address = unsafe { get_proc_address(module, b"D3D11CreateDevice\\0".as_ptr()) };
+        let address = unsafe { get_proc_address(module, b"D3D11CreateDevice\0".as_ptr()) };
         if address.is_null() {
             unsafe { FreeLibrary(module) };
             return unavailable_codecs("D3D11CreateDevice não está exportada pelo runtime.");
