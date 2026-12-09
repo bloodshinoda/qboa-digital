@@ -3741,36 +3741,58 @@ mod windows {
         type MfShutdown = unsafe extern "system" fn() -> i32;
         type MfCreateAttributes = unsafe extern "system" fn(*mut *mut c_void, u32) -> i32;
         type MftEnum2 = unsafe extern "system" fn(
-            GUID, u32, *const MftRegisterTypeInfo, *const MftRegisterTypeInfo,
-            *mut c_void, *mut *mut *mut c_void, *mut u32,
+            GUID,
+            u32,
+            *const MftRegisterTypeInfo,
+            *const MftRegisterTypeInfo,
+            *mut c_void,
+            *mut *mut *mut c_void,
+            *mut u32,
         ) -> i32;
         type SetBlob = unsafe extern "system" fn(*mut c_void, *const GUID, *const u8, u32) -> i32;
         type Release = unsafe extern "system" fn(*mut c_void) -> u32;
-        type ActivateObject = unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> i32;
-        type GetAvailableType = unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> i32;
+        type ActivateObject =
+            unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> i32;
+        type GetAvailableType =
+            unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> i32;
         type GetGuid = unsafe extern "system" fn(*mut c_void, *const GUID, *mut GUID) -> i32;
 
         #[repr(C)]
-        struct MftRegisterTypeInfo { major_type: GUID, subtype: GUID }
+        struct MftRegisterTypeInfo {
+            major_type: GUID,
+            subtype: GUID,
+        }
 
         let unavailable_codecs = |reason: &str| {
-            ["h264", "hevc", "vp9", "av1"].into_iter().map(|codec| VideoEncodeCapability {
-                codec: codec.to_string(),
-                enumerated: unavailable(at, reason),
-                activated: unavailable(at, "O encoder não pôde ser ativado porque a enumeração falhou."),
-                input_formats: Vec::new(),
-                output_formats: Vec::new(),
-            }).collect::<Vec<_>>()
+            ["h264", "hevc", "vp9", "av1"]
+                .into_iter()
+                .map(|codec| VideoEncodeCapability {
+                    codec: codec.to_string(),
+                    enumerated: unavailable(at, reason),
+                    activated: unavailable(
+                        at,
+                        "O encoder não pôde ser ativado porque a enumeração falhou.",
+                    ),
+                    input_formats: Vec::new(),
+                    output_formats: Vec::new(),
+                })
+                .collect::<Vec<_>>()
         };
 
         let module = unsafe { LoadLibraryW(wide("mfplat.dll").as_ptr()) };
-        if module == 0 { return unavailable_codecs("Media Foundation (mfplat.dll) não pôde ser carregado."); }
+        if module == 0 {
+            return unavailable_codecs("Media Foundation (mfplat.dll) não pôde ser carregado.");
+        }
 
         let startup_address = unsafe { get_proc_address(module, b"MFStartup\0".as_ptr()) };
         let shutdown_address = unsafe { get_proc_address(module, b"MFShutdown\0".as_ptr()) };
         let create_address = unsafe { get_proc_address(module, b"MFCreateAttributes\0".as_ptr()) };
         let enum_address = unsafe { get_proc_address(module, b"MFTEnum2\0".as_ptr()) };
-        if startup_address.is_null() || shutdown_address.is_null() || create_address.is_null() || enum_address.is_null() {
+        if startup_address.is_null()
+            || shutdown_address.is_null()
+            || create_address.is_null()
+            || enum_address.is_null()
+        {
             unsafe { FreeLibrary(module) };
             return unavailable_codecs("A versão do Media Foundation não expõe as funções necessárias para enumerar encoders.");
         }
@@ -3782,11 +3804,15 @@ mod windows {
         let startup_result = unsafe { startup(0x0002_0070, 0) };
         if startup_result < 0 {
             unsafe { FreeLibrary(module) };
-            return unavailable_codecs(&format!("MFStartup falhou (HRESULT 0x{:08X}).", startup_result as u32));
+            return unavailable_codecs(&format!(
+                "MFStartup falhou (HRESULT 0x{:08X}).",
+                startup_result as u32
+            ));
         }
 
         const MFT_ENUM_ADAPTER_LUID: GUID = GUID::from_u128(0x1d39518c_e220_4da8_a07f_ba172552d6b1);
-        const MFT_CATEGORY_VIDEO_ENCODER: GUID = GUID::from_u128(0xf79eac7d_e545_4387_bdee_d647d7bde42a);
+        const MFT_CATEGORY_VIDEO_ENCODER: GUID =
+            GUID::from_u128(0xf79eac7d_e545_4387_bdee_d647d7bde42a);
         const MF_MEDIA_TYPE_VIDEO: GUID = GUID::from_u128(0x73646976_0000_0010_8000_00aa00389b71);
         const MF_MT_SUBTYPE: GUID = GUID::from_u128(0xf7e34c9a_42e8_4714_b74b_cB29d72c35e5);
         const IID_IMF_TRANSFORM: GUID = GUID::from_u128(0xbf94c121_5b05_4e6f_8000_ba598961414d);
@@ -3794,7 +3820,10 @@ mod windows {
         let adapter_desc = match unsafe { adapter.GetDesc1() } {
             Ok(desc) => desc,
             Err(error) => {
-                unsafe { shutdown(); FreeLibrary(module); }
+                unsafe {
+                    shutdown();
+                    FreeLibrary(module);
+                }
                 return unavailable_codecs(&format!("Não foi possível obter o LUID DXGI: {error}"));
             }
         };
@@ -3803,56 +3832,127 @@ mod windows {
         let mut attributes = ptr::null_mut();
         let create_result = unsafe { create_attributes(&mut attributes, 1) };
         if create_result < 0 || attributes.is_null() {
-            unsafe { shutdown(); FreeLibrary(module); }
-            return unavailable_codecs(&format!("MFCreateAttributes falhou (HRESULT 0x{:08X}).", create_result as u32));
+            unsafe {
+                shutdown();
+                FreeLibrary(module);
+            }
+            return unavailable_codecs(&format!(
+                "MFCreateAttributes falhou (HRESULT 0x{:08X}).",
+                create_result as u32
+            ));
         }
 
         let attr_vtable = unsafe { *(attributes as *mut *mut *mut c_void) };
         let set_blob: SetBlob = unsafe { std::mem::transmute(*attr_vtable.add(26)) };
         let release_attributes: Release = unsafe { std::mem::transmute(*attr_vtable.add(2)) };
-        let set_result = unsafe { set_blob(attributes, &MFT_ENUM_ADAPTER_LUID, luid_bytes.as_ptr(), 8) };
+        let set_result =
+            unsafe { set_blob(attributes, &MFT_ENUM_ADAPTER_LUID, luid_bytes.as_ptr(), 8) };
         if set_result < 0 {
-            unsafe { release_attributes(attributes); shutdown(); FreeLibrary(module); }
-            return unavailable_codecs(&format!("Não foi possível filtrar pelo LUID (HRESULT 0x{:08X}).", set_result as u32));
+            unsafe {
+                release_attributes(attributes);
+                shutdown();
+                FreeLibrary(module);
+            }
+            return unavailable_codecs(&format!(
+                "Não foi possível filtrar pelo LUID (HRESULT 0x{:08X}).",
+                set_result as u32
+            ));
         }
 
         let codecs = [
-            ("h264", GUID::from_u128(0x34363248_0000_0010_8000_00aa00389b71)),
-            ("hevc", GUID::from_u128(0x43564548_0000_0010_8000_00aa00389b71)),
-            ("vp9", GUID::from_u128(0x30395056_0000_0010_8000_00aa00389b71)),
-            ("av1", GUID::from_u128(0x31305641_0000_0010_8000_00aa00389b71)),
+            (
+                "h264",
+                GUID::from_u128(0x34363248_0000_0010_8000_00aa00389b71),
+            ),
+            (
+                "hevc",
+                GUID::from_u128(0x43564548_0000_0010_8000_00aa00389b71),
+            ),
+            (
+                "vp9",
+                GUID::from_u128(0x30395056_0000_0010_8000_00aa00389b71),
+            ),
+            (
+                "av1",
+                GUID::from_u128(0x31305641_0000_0010_8000_00aa00389b71),
+            ),
         ];
         let known_formats = [
-            (GUID::from_u128(0x3231564e_0000_0010_8000_00aa00389b71), "NV12"),
-            (GUID::from_u128(0x30313050_0000_0010_8000_00aa00389b71), "P010"),
-            (GUID::from_u128(0x32595559_0000_0010_8000_00aa00389b71), "YUY2"),
-            (GUID::from_u128(0x00000016_0000_0010_8000_00aa00389b71), "RGB32"),
-            (GUID::from_u128(0x34363248_0000_0010_8000_00aa00389b71), "H.264"),
-            (GUID::from_u128(0x43564548_0000_0010_8000_00aa00389b71), "HEVC"),
-            (GUID::from_u128(0x30395056_0000_0010_8000_00aa00389b71), "VP9"),
-            (GUID::from_u128(0x31305641_0000_0010_8000_00aa00389b71), "AV1"),
+            (
+                GUID::from_u128(0x3231564e_0000_0010_8000_00aa00389b71),
+                "NV12",
+            ),
+            (
+                GUID::from_u128(0x30313050_0000_0010_8000_00aa00389b71),
+                "P010",
+            ),
+            (
+                GUID::from_u128(0x32595559_0000_0010_8000_00aa00389b71),
+                "YUY2",
+            ),
+            (
+                GUID::from_u128(0x00000016_0000_0010_8000_00aa00389b71),
+                "RGB32",
+            ),
+            (
+                GUID::from_u128(0x34363248_0000_0010_8000_00aa00389b71),
+                "H.264",
+            ),
+            (
+                GUID::from_u128(0x43564548_0000_0010_8000_00aa00389b71),
+                "HEVC",
+            ),
+            (
+                GUID::from_u128(0x30395056_0000_0010_8000_00aa00389b71),
+                "VP9",
+            ),
+            (
+                GUID::from_u128(0x31305641_0000_0010_8000_00aa00389b71),
+                "AV1",
+            ),
         ];
         let mut results = Vec::with_capacity(codecs.len());
         for (codec, subtype) in codecs {
-            let output_type = MftRegisterTypeInfo { major_type: MF_MEDIA_TYPE_VIDEO, subtype };
+            let output_type = MftRegisterTypeInfo {
+                major_type: MF_MEDIA_TYPE_VIDEO,
+                subtype,
+            };
             let mut activations: *mut *mut c_void = ptr::null_mut();
             let mut count = 0u32;
             let enum_result = unsafe {
-                enum_mfts(MFT_CATEGORY_VIDEO_ENCODER, 0x04 | 0x40, ptr::null(), &output_type,
-                    attributes, &mut activations, &mut count)
+                enum_mfts(
+                    MFT_CATEGORY_VIDEO_ENCODER,
+                    0x04 | 0x40,
+                    ptr::null(),
+                    &output_type,
+                    attributes,
+                    &mut activations,
+                    &mut count,
+                )
             };
             if enum_result < 0 {
                 results.push(VideoEncodeCapability {
                     codec: codec.into(),
-                    enumerated: unavailable(at, &format!("MFTEnum2 falhou (HRESULT 0x{:08X}).", enum_result as u32)),
-                    activated: unavailable(at, "A ativação não foi consultada porque a enumeração falhou."),
-                    input_formats: Vec::new(), output_formats: Vec::new(),
+                    enumerated: unavailable(
+                        at,
+                        &format!("MFTEnum2 falhou (HRESULT 0x{:08X}).", enum_result as u32),
+                    ),
+                    activated: unavailable(
+                        at,
+                        "A ativação não foi consultada porque a enumeração falhou.",
+                    ),
+                    input_formats: Vec::new(),
+                    output_formats: Vec::new(),
                 });
                 continue;
             }
 
-            let enumerated = observed(count > 0, "Media Foundation / MFTEnum2",
-                "MFT_CATEGORY_VIDEO_ENCODER + HARDWARE + MFT_ENUM_ADAPTER_LUID", at);
+            let enumerated = observed(
+                count > 0,
+                "Media Foundation / MFTEnum2",
+                "MFT_CATEGORY_VIDEO_ENCODER + HARDWARE + MFT_ENUM_ADAPTER_LUID",
+                at,
+            );
             let mut activation_succeeded = false;
             let mut activation_attempted = false;
             let mut input_formats = Vec::new();
@@ -3861,10 +3961,13 @@ mod windows {
             if !activations.is_null() {
                 for index in 0..count.min(32) {
                     let activation = unsafe { *activations.add(index as usize) };
-                    if activation.is_null() { continue; }
+                    if activation.is_null() {
+                        continue;
+                    }
                     let activation_vtable = unsafe { *(activation as *mut *mut *mut c_void) };
                     // IMFActivate herda IMFAttributes (33 slots); ActivateObject vem em seguida.
-                    let activate: ActivateObject = unsafe { std::mem::transmute(*activation_vtable.add(33)) };
+                    let activate: ActivateObject =
+                        unsafe { std::mem::transmute(*activation_vtable.add(33)) };
                     let mut transform = ptr::null_mut();
                     activation_attempted = true;
                     let hr = unsafe { activate(activation, &IID_IMF_TRANSFORM, &mut transform) };
@@ -3872,9 +3975,12 @@ mod windows {
                         activation_succeeded = true;
                         let transform_vtable = unsafe { *(transform as *mut *mut *mut c_void) };
                         // IMFTransform::GetInputAvailableType / GetOutputAvailableType.
-                        let get_input: GetAvailableType = unsafe { std::mem::transmute(*transform_vtable.add(13)) };
-                        let get_output: GetAvailableType = unsafe { std::mem::transmute(*transform_vtable.add(14)) };
-                        let release_transform: Release = unsafe { std::mem::transmute(*transform_vtable.add(2)) };
+                        let get_input: GetAvailableType =
+                            unsafe { std::mem::transmute(*transform_vtable.add(13)) };
+                        let get_output: GetAvailableType =
+                            unsafe { std::mem::transmute(*transform_vtable.add(14)) };
+                        let release_transform: Release =
+                            unsafe { std::mem::transmute(*transform_vtable.add(2)) };
 
                         for (stream_type, getter, destination) in [
                             ("input", get_input, &mut input_formats),
@@ -3882,47 +3988,94 @@ mod windows {
                         ] {
                             for type_index in 0..32u32 {
                                 let mut media_type = ptr::null_mut();
-                                let type_result = unsafe { getter(transform, 0, type_index, &mut media_type) };
-                                if type_result < 0 || media_type.is_null() { break; }
-                                let media_vtable = unsafe { *(media_type as *mut *mut *mut c_void) };
+                                let type_result =
+                                    unsafe { getter(transform, 0, type_index, &mut media_type) };
+                                if type_result < 0 || media_type.is_null() {
+                                    break;
+                                }
+                                let media_vtable =
+                                    unsafe { *(media_type as *mut *mut *mut c_void) };
                                 // IMFAttributes::GetGUID é o slot 10.
-                                let get_guid: GetGuid = unsafe { std::mem::transmute(*media_vtable.add(10)) };
-                                let release_media: Release = unsafe { std::mem::transmute(*media_vtable.add(2)) };
+                                let get_guid: GetGuid =
+                                    unsafe { std::mem::transmute(*media_vtable.add(10)) };
+                                let release_media: Release =
+                                    unsafe { std::mem::transmute(*media_vtable.add(2)) };
                                 let mut media_subtype = GUID::zeroed();
-                                if unsafe { get_guid(media_type, &MF_MT_SUBTYPE, &mut media_subtype) } >= 0 {
-                                    if let Some((_, label)) = known_formats.iter().find(|(guid, _)| *guid == media_subtype) {
+                                if unsafe {
+                                    get_guid(media_type, &MF_MT_SUBTYPE, &mut media_subtype)
+                                } >= 0
+                                {
+                                    if let Some((_, label)) = known_formats
+                                        .iter()
+                                        .find(|(guid, _)| *guid == media_subtype)
+                                    {
                                         if !destination.iter().any(|value| value == label) {
                                             destination.push((*label).to_string());
                                         }
                                     }
                                 }
-                                unsafe { release_media(media_type); }
+                                unsafe {
+                                    release_media(media_type);
+                                }
                             }
                             let _ = stream_type;
                         }
-                        unsafe { release_transform(transform); }
+                        unsafe {
+                            release_transform(transform);
+                        }
                     }
-                    let release_activation: Release = unsafe { std::mem::transmute(*activation_vtable.add(2)) };
-                    unsafe { release_activation(activation); }
+                    let release_activation: Release =
+                        unsafe { std::mem::transmute(*activation_vtable.add(2)) };
+                    unsafe {
+                        release_activation(activation);
+                    }
                 }
-                unsafe { CoTaskMemFree(Some(activations.cast())); }
+                unsafe {
+                    CoTaskMemFree(Some(activations.cast()));
+                }
             }
 
             let activated = if !enumerated.value.unwrap_or(false) {
-                observed(false, "Media Foundation / IMFActivate", "IMFActivate::ActivateObject(IMFTransform)", at)
+                observed(
+                    false,
+                    "Media Foundation / IMFActivate",
+                    "IMFActivate::ActivateObject(IMFTransform)",
+                    at,
+                )
             } else if activation_succeeded {
-                observed(true, "Media Foundation / IMFActivate", "IMFActivate::ActivateObject(IMFTransform)", at)
+                observed(
+                    true,
+                    "Media Foundation / IMFActivate",
+                    "IMFActivate::ActivateObject(IMFTransform)",
+                    at,
+                )
             } else if activation_attempted {
-                observed(false, "Media Foundation / IMFActivate", "IMFActivate::ActivateObject(IMFTransform)", at)
+                observed(
+                    false,
+                    "Media Foundation / IMFActivate",
+                    "IMFActivate::ActivateObject(IMFTransform)",
+                    at,
+                )
             } else {
-                unavailable(at, "MFTEnum2 encontrou encoder, mas não retornou objeto IMFActivate utilizável.")
+                unavailable(
+                    at,
+                    "MFTEnum2 encontrou encoder, mas não retornou objeto IMFActivate utilizável.",
+                )
             };
             results.push(VideoEncodeCapability {
-                codec: codec.into(), enumerated, activated, input_formats, output_formats,
+                codec: codec.into(),
+                enumerated,
+                activated,
+                input_formats,
+                output_formats,
             });
         }
 
-        unsafe { release_attributes(attributes); shutdown(); FreeLibrary(module); }
+        unsafe {
+            release_attributes(attributes);
+            shutdown();
+            FreeLibrary(module);
+        }
         results
     }
 
