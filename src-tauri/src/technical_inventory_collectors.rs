@@ -3735,12 +3735,7 @@ mod windows {
             *mut *mut *mut c_void,
             *mut u32,
         ) -> i32;
-        type SetBlob = unsafe extern "system" fn(
-            *mut c_void,
-            *const GUID,
-            *const u8,
-            u32,
-        ) -> i32;
+        type SetBlob = unsafe extern "system" fn(*mut c_void, *const GUID, *const u8, u32) -> i32;
         type Release = unsafe extern "system" fn(*mut c_void) -> u32;
 
         #[repr(C)]
@@ -3793,12 +3788,10 @@ mod windows {
             ));
         }
 
-        const MFT_ENUM_ADAPTER_LUID: GUID =
-            GUID::from_u128(0x1d39518c_e220_4da8_a07f_ba172552d6b1);
+        const MFT_ENUM_ADAPTER_LUID: GUID = GUID::from_u128(0x1d39518c_e220_4da8_a07f_ba172552d6b1);
         const MFT_CATEGORY_VIDEO_ENCODER: GUID =
             GUID::from_u128(0xf79eac7d_e545_4387_bdee_d647d7bde42a);
-        const MF_MEDIA_TYPE_VIDEO: GUID =
-            GUID::from_u128(0x73646976_0000_0010_8000_00aa00389b71);
+        const MF_MEDIA_TYPE_VIDEO: GUID = GUID::from_u128(0x73646976_0000_0010_8000_00aa00389b71);
 
         let adapter_desc = match unsafe { adapter.GetDesc1() } {
             Ok(desc) => desc,
@@ -3813,11 +3806,7 @@ mod windows {
             }
         };
         let luid = adapter_desc.AdapterLuid;
-        let luid_bytes = [
-            luid.LowPart.to_le_bytes(),
-            luid.HighPart.to_le_bytes(),
-        ]
-        .concat();
+        let luid_bytes = [luid.LowPart.to_le_bytes(), luid.HighPart.to_le_bytes()].concat();
 
         let mut attributes = ptr::null_mut();
         let create_result = unsafe { create_attributes(&mut attributes, 1) };
@@ -3835,8 +3824,7 @@ mod windows {
         let attributes_vtable = unsafe { *(attributes as *mut *mut *mut c_void) };
         // IMFAttributes::SetBlob é o método de índice 26 na vtable completa.
         let set_blob: SetBlob = unsafe { std::mem::transmute(*attributes_vtable.add(26)) };
-        let release_attributes: Release =
-            unsafe { std::mem::transmute(*attributes_vtable.add(2)) };
+        let release_attributes: Release = unsafe { std::mem::transmute(*attributes_vtable.add(2)) };
         let set_result = unsafe {
             set_blob(
                 attributes,
@@ -3858,10 +3846,22 @@ mod windows {
         }
 
         let codecs = [
-            ("h264", GUID::from_u128(0x34363248_0000_0010_8000_00aa00389b71)),
-            ("hevc", GUID::from_u128(0x43564548_0000_0010_8000_00aa00389b71)),
-            ("vp9", GUID::from_u128(0x30395056_0000_0010_8000_00aa00389b71)),
-            ("av1", GUID::from_u128(0x31305641_0000_0010_8000_00aa00389b71)),
+            (
+                "h264",
+                GUID::from_u128(0x34363248_0000_0010_8000_00aa00389b71),
+            ),
+            (
+                "hevc",
+                GUID::from_u128(0x43564548_0000_0010_8000_00aa00389b71),
+            ),
+            (
+                "vp9",
+                GUID::from_u128(0x30395056_0000_0010_8000_00aa00389b71),
+            ),
+            (
+                "av1",
+                GUID::from_u128(0x31305641_0000_0010_8000_00aa00389b71),
+            ),
         ];
         let mut results = Vec::with_capacity(codecs.len());
         for (codec, subtype) in codecs {
