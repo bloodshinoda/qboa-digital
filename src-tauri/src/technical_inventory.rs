@@ -812,7 +812,17 @@ pub struct GpuAdapterInfo {
 pub struct VideoCodecInfo {
     pub codec: String,
     pub decode_supported: Observed<bool>,
+    /// Encoder de hardware enumerado para o adaptador.
     pub encode_supported: Observed<bool>,
+    /// Resultado da ativação de ao menos um encoder enumerado.
+    #[serde(default)]
+    pub encode_activation_supported: Option<Observed<bool>>,
+    /// Subtipos de mídia aceitos pelo encoder como entrada.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub encode_input_formats: Vec<String>,
+    /// Subtipos de mídia expostos pelo encoder como saída.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub encode_output_formats: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decode_profiles: Vec<String>,
 }
