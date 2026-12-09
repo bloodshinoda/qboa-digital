@@ -3531,26 +3531,31 @@ mod windows {
         ]
     }
 
-
     fn query_video_decode_capabilities(
         adapter: &::windows::Win32::Graphics::Dxgi::IDXGIAdapter1,
         at: &str,
     ) -> Vec<VideoCodecInfo> {
-        use ::windows::core::{GUID, Interface};
+        use ::windows::core::{Interface, GUID};
 
         type D3d11CreateDevice = unsafe extern "system" fn(
-            *mut c_void, i32, isize, u32, *const u32, u32, u32,
-            *mut *mut c_void, *mut u32, *mut *mut c_void,
+            *mut c_void,
+            i32,
+            isize,
+            u32,
+            *const u32,
+            u32,
+            u32,
+            *mut *mut c_void,
+            *mut u32,
+            *mut *mut c_void,
         ) -> i32;
-        type QueryInterface = unsafe extern "system" fn(
-            *mut c_void, *const GUID, *mut *mut c_void,
-        ) -> i32;
+        type QueryInterface =
+            unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> i32;
         type Release = unsafe extern "system" fn(*mut c_void) -> u32;
         type GetProfileCount = unsafe extern "system" fn(*mut c_void) -> u32;
         type GetProfile = unsafe extern "system" fn(*mut c_void, u32, *mut GUID) -> i32;
-        type CheckFormat = unsafe extern "system" fn(
-            *mut c_void, *const GUID, u32, *mut i32,
-        ) -> i32;
+        type CheckFormat =
+            unsafe extern "system" fn(*mut c_void, *const GUID, u32, *mut i32) -> i32;
 
         let unavailable_codecs = |reason: &str| {
             ["h264", "hevc", "vp9", "av1"]
@@ -3583,9 +3588,16 @@ mod windows {
         let mut selected_level = 0u32;
         let result = unsafe {
             create_device(
-                adapter.as_raw(), 0, 0, 0, feature_levels.as_ptr(),
-                feature_levels.len() as u32, 7, &mut device,
-                &mut selected_level, ptr::null_mut(),
+                adapter.as_raw(),
+                0,
+                0,
+                0,
+                feature_levels.as_ptr(),
+                feature_levels.len() as u32,
+                7,
+                &mut device,
+                &mut selected_level,
+                ptr::null_mut(),
             )
         };
         if result < 0 || device.is_null() {
@@ -3602,27 +3614,22 @@ mod windows {
         let query_interface: QueryInterface = unsafe { std::mem::transmute(*unknown_vtable) };
         let release_device: Release = unsafe { std::mem::transmute(*unknown_vtable.add(2)) };
         let mut video_device = ptr::null_mut();
-        let query_result = unsafe {
-            query_interface(device, &IID_ID3D11_VIDEO_DEVICE, &mut video_device)
-        };
+        let query_result =
+            unsafe { query_interface(device, &IID_ID3D11_VIDEO_DEVICE, &mut video_device) };
         if query_result < 0 || video_device.is_null() {
             unsafe {
                 release_device(device);
                 FreeLibrary(module);
             }
-            return unavailable_codecs(
-                "O driver não expôs ID3D11VideoDevice para este adaptador.",
-            );
+            return unavailable_codecs("O driver não expôs ID3D11VideoDevice para este adaptador.");
         }
 
         let video_vtable = unsafe { *(video_device as *mut *mut *mut c_void) };
         // ID3D11VideoDevice: slots 11/12/13 após os três métodos IUnknown.
         let get_profile_count: GetProfileCount =
             unsafe { std::mem::transmute(*video_vtable.add(11)) };
-        let get_profile: GetProfile =
-            unsafe { std::mem::transmute(*video_vtable.add(12)) };
-        let check_format: CheckFormat =
-            unsafe { std::mem::transmute(*video_vtable.add(13)) };
+        let get_profile: GetProfile = unsafe { std::mem::transmute(*video_vtable.add(12)) };
+        let check_format: CheckFormat = unsafe { std::mem::transmute(*video_vtable.add(13)) };
         let release_video: Release = unsafe { std::mem::transmute(*video_vtable.add(2)) };
 
         let profile_count = unsafe { get_profile_count(video_device) }.min(4096);
@@ -3635,16 +3642,32 @@ mod windows {
         }
 
         let codec_profiles: [(&str, &[GUID], &[u32]); 4] = [
-            ("h264", &[GUID::from_u128(0x1b81be68_a0c7_11d3_b984_00c04f2e73c5)], &[103]),
-            ("hevc", &[
-                GUID::from_u128(0x5b11d51b_2f4c_4452_bcc3_09f2a1160cc0),
-                GUID::from_u128(0x107af0e0_ef1a_4d19_aba8_67a163073d13),
-            ], &[103, 104]),
-            ("vp9", &[
-                GUID::from_u128(0x463707f8_a1d0_4585_876d_83aa6d60b89e),
-                GUID::from_u128(0xa4c749ef_6ecf_48aa_8448_50a7a1165ff7),
-            ], &[103, 104]),
-            ("av1", &[GUID::from_u128(0xb8be4ccb_cf53_46ba_8d59_d6b8a6da5d2a)], &[103, 104]),
+            (
+                "h264",
+                &[GUID::from_u128(0x1b81be68_a0c7_11d3_b984_00c04f2e73c5)],
+                &[103],
+            ),
+            (
+                "hevc",
+                &[
+                    GUID::from_u128(0x5b11d51b_2f4c_4452_bcc3_09f2a1160cc0),
+                    GUID::from_u128(0x107af0e0_ef1a_4d19_aba8_67a163073d13),
+                ],
+                &[103, 104],
+            ),
+            (
+                "vp9",
+                &[
+                    GUID::from_u128(0x463707f8_a1d0_4585_876d_83aa6d60b89e),
+                    GUID::from_u128(0xa4c749ef_6ecf_48aa_8448_50a7a1165ff7),
+                ],
+                &[103, 104],
+            ),
+            (
+                "av1",
+                &[GUID::from_u128(0xb8be4ccb_cf53_46ba_8d59_d6b8a6da5d2a)],
+                &[103, 104],
+            ),
         ];
 
         let mut codecs = Vec::with_capacity(codec_profiles.len());
@@ -3655,9 +3678,9 @@ mod windows {
                     let mut format_supported = false;
                     for format in formats {
                         let mut supported = 0i32;
-                        if unsafe {
-                            check_format(video_device, known, *format, &mut supported)
-                        } >= 0 && supported != 0
+                        if unsafe { check_format(video_device, known, *format, &mut supported) }
+                            >= 0
+                            && supported != 0
                         {
                             format_supported = true;
                             break;
