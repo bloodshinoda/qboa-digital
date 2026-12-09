@@ -804,6 +804,17 @@ pub struct GpuAdapterInfo {
     /// APIs de computação consultadas e associadas especificamente a este adaptador.
     #[serde(default)]
     pub compute_apis: Vec<ComputeApiInfo>,
+    /// Capacidades de decodificação e codificação de vídeo reportadas pelo driver do adaptador.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub video_codecs: Vec<VideoCodecInfo>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct VideoCodecInfo {
+    pub codec: String,
+    pub decode_supported: Observed<bool>,
+    pub encode_supported: Observed<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decode_profiles: Vec<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct ComputeApiInfo {
