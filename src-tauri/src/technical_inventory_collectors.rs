@@ -4079,7 +4079,6 @@ mod windows {
         results
     }
 
-
     fn dxgi_luid_bytes(low_part: u32, high_part: i32) -> [u8; 8] {
         let mut bytes = [0u8; 8];
         bytes[..4].copy_from_slice(&low_part.to_le_bytes());
