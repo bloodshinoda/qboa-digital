@@ -3570,6 +3570,7 @@ mod windows {
                     encode_activation_supported: None,
                     encode_input_formats: Vec::new(),
                     encode_output_formats: Vec::new(),
+                    encode_format_query_notes: Vec::new(),
                     decode_profiles: Vec::new(),
                 })
                 .collect::<Vec<_>>()
@@ -3710,6 +3711,7 @@ mod windows {
                 encode_activation_supported: None,
                 encode_input_formats: Vec::new(),
                 encode_output_formats: Vec::new(),
+                encode_format_query_notes: Vec::new(),
                 decode_profiles: matched_profiles,
             });
         }
