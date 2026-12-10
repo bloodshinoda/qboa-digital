@@ -3756,8 +3756,7 @@ mod windows {
             unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> i32;
         type GetAvailableType =
             unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> i32;
-        type SetInputType =
-            unsafe extern "system" fn(*mut c_void, u32, *mut c_void, u32) -> i32;
+        type SetInputType = unsafe extern "system" fn(*mut c_void, u32, *mut c_void, u32) -> i32;
         type GetGuid = unsafe extern "system" fn(*mut c_void, *const GUID, *mut GUID) -> i32;
 
         #[repr(C)]
@@ -4005,14 +4004,15 @@ mod windows {
                                 }
                                 break;
                             }
-                            let media_vtable =
-                                unsafe { *(media_type as *mut *mut *mut c_void) };
+                            let media_vtable = unsafe { *(media_type as *mut *mut *mut c_void) };
                             let get_guid: GetGuid =
                                 unsafe { std::mem::transmute(*media_vtable.add(10)) };
                             let release_media: Release =
                                 unsafe { std::mem::transmute(*media_vtable.add(2)) };
                             let mut media_subtype = GUID::zeroed();
-                            if unsafe { get_guid(media_type, &MF_MT_SUBTYPE, &mut media_subtype) } >= 0 {
+                            if unsafe { get_guid(media_type, &MF_MT_SUBTYPE, &mut media_subtype) }
+                                >= 0
+                            {
                                 if let Some((_, label)) = known_formats
                                     .iter()
                                     .find(|(guid, _)| *guid == media_subtype)
@@ -4056,7 +4056,11 @@ mod windows {
                                     unsafe { std::mem::transmute(*output_vtable.add(2)) };
                                 let mut output_subtype = GUID::zeroed();
                                 if unsafe {
-                                    get_output_guid(output_type, &MF_MT_SUBTYPE, &mut output_subtype)
+                                    get_output_guid(
+                                        output_type,
+                                        &MF_MT_SUBTYPE,
+                                        &mut output_subtype,
+                                    )
                                 } >= 0
                                 {
                                     if let Some((_, label)) = known_formats
