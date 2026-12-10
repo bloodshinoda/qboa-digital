@@ -3728,6 +3728,7 @@ mod windows {
         activated: Observed<bool>,
         input_formats: Vec<String>,
         output_formats: Vec<String>,
+        format_query_notes: Vec<String>,
     }
 
     fn query_video_encode_capabilities(
@@ -3755,6 +3756,8 @@ mod windows {
             unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> i32;
         type GetAvailableType =
             unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> i32;
+        type SetInputType =
+            unsafe extern "system" fn(*mut c_void, u32, *mut c_void, u32) -> i32;
         type GetGuid = unsafe extern "system" fn(*mut c_void, *const GUID, *mut GUID) -> i32;
 
         #[repr(C)]
@@ -3775,6 +3778,7 @@ mod windows {
                     ),
                     input_formats: Vec::new(),
                     output_formats: Vec::new(),
+                    format_query_notes: Vec::new(),
                 })
                 .collect::<Vec<_>>()
         };
@@ -3943,6 +3947,7 @@ mod windows {
                     ),
                     input_formats: Vec::new(),
                     output_formats: Vec::new(),
+                    format_query_notes: Vec::new(),
                 });
                 continue;
             }
@@ -3957,6 +3962,7 @@ mod windows {
             let mut activation_attempted = false;
             let mut input_formats = Vec::new();
             let mut output_formats = Vec::new();
+            let mut format_query_notes = Vec::new();
 
             if !activations.is_null() {
                 for index in 0..count.min(32) {
@@ -3979,46 +3985,91 @@ mod windows {
                             unsafe { std::mem::transmute(*transform_vtable.add(13)) };
                         let get_output: GetAvailableType =
                             unsafe { std::mem::transmute(*transform_vtable.add(14)) };
+                        let set_input: SetInputType =
+                            unsafe { std::mem::transmute(*transform_vtable.add(15)) };
                         let release_transform: Release =
                             unsafe { std::mem::transmute(*transform_vtable.add(2)) };
 
-                        for (stream_type, getter, destination) in [
-                            ("input", get_input, &mut input_formats),
-                            ("output", get_output, &mut output_formats),
-                        ] {
-                            for type_index in 0..32u32 {
-                                let mut media_type = ptr::null_mut();
-                                let type_result =
-                                    unsafe { getter(transform, 0, type_index, &mut media_type) };
-                                if type_result < 0 || media_type.is_null() {
+                        // A saída de muitos encoders só fica enumerável depois que
+                        // um tipo de entrada válido é aplicado (em modo TEST_ONLY).
+                        for type_index in 0..32u32 {
+                            let mut media_type = ptr::null_mut();
+                            let type_result =
+                                unsafe { get_input(transform, 0, type_index, &mut media_type) };
+                            if type_result < 0 || media_type.is_null() {
+                                if type_result != 0xC00D36B9u32 as i32 {
+                                    format_query_notes.push(format!(
+                                        "GetInputAvailableType[0,{type_index}] falhou: HRESULT 0x{:08X}.",
+                                        type_result as u32
+                                    ));
+                                }
+                                break;
+                            }
+                            let media_vtable =
+                                unsafe { *(media_type as *mut *mut *mut c_void) };
+                            let get_guid: GetGuid =
+                                unsafe { std::mem::transmute(*media_vtable.add(10)) };
+                            let release_media: Release =
+                                unsafe { std::mem::transmute(*media_vtable.add(2)) };
+                            let mut media_subtype = GUID::zeroed();
+                            if unsafe { get_guid(media_type, &MF_MT_SUBTYPE, &mut media_subtype) } >= 0 {
+                                if let Some((_, label)) = known_formats
+                                    .iter()
+                                    .find(|(guid, _)| *guid == media_subtype)
+                                {
+                                    if !input_formats.iter().any(|value| value == label) {
+                                        input_formats.push((*label).to_string());
+                                    }
+                                }
+                            }
+
+                            // MFT_SET_TYPE_TEST_ONLY = 1: valida sem alterar o estado.
+                            let set_result = unsafe { set_input(transform, 0, media_type, 1) };
+                            unsafe { release_media(media_type) };
+                            if set_result < 0 {
+                                format_query_notes.push(format!(
+                                    "SetInputType(TEST_ONLY) para entrada {type_index} falhou: HRESULT 0x{:08X}.",
+                                    set_result as u32
+                                ));
+                                continue;
+                            }
+
+                            for output_index in 0..32u32 {
+                                let mut output_type = ptr::null_mut();
+                                let output_result = unsafe {
+                                    get_output(transform, 0, output_index, &mut output_type)
+                                };
+                                if output_result < 0 || output_type.is_null() {
+                                    if output_result != 0xC00D36B9u32 as i32 {
+                                        format_query_notes.push(format!(
+                                            "GetOutputAvailableType[0,{output_index}] após entrada {type_index} falhou: HRESULT 0x{:08X}.",
+                                            output_result as u32
+                                        ));
+                                    }
                                     break;
                                 }
-                                let media_vtable =
-                                    unsafe { *(media_type as *mut *mut *mut c_void) };
-                                // IMFAttributes::GetGUID é o slot 10.
-                                let get_guid: GetGuid =
-                                    unsafe { std::mem::transmute(*media_vtable.add(10)) };
-                                let release_media: Release =
-                                    unsafe { std::mem::transmute(*media_vtable.add(2)) };
-                                let mut media_subtype = GUID::zeroed();
+                                let output_vtable =
+                                    unsafe { *(output_type as *mut *mut *mut c_void) };
+                                let get_output_guid: GetGuid =
+                                    unsafe { std::mem::transmute(*output_vtable.add(10)) };
+                                let release_output: Release =
+                                    unsafe { std::mem::transmute(*output_vtable.add(2)) };
+                                let mut output_subtype = GUID::zeroed();
                                 if unsafe {
-                                    get_guid(media_type, &MF_MT_SUBTYPE, &mut media_subtype)
+                                    get_output_guid(output_type, &MF_MT_SUBTYPE, &mut output_subtype)
                                 } >= 0
                                 {
                                     if let Some((_, label)) = known_formats
                                         .iter()
-                                        .find(|(guid, _)| *guid == media_subtype)
+                                        .find(|(guid, _)| *guid == output_subtype)
                                     {
-                                        if !destination.iter().any(|value| value == label) {
-                                            destination.push((*label).to_string());
+                                        if !output_formats.iter().any(|value| value == label) {
+                                            output_formats.push((*label).to_string());
                                         }
                                     }
                                 }
-                                unsafe {
-                                    release_media(media_type);
-                                }
+                                unsafe { release_output(output_type) };
                             }
-                            let _ = stream_type;
                         }
                         unsafe {
                             release_transform(transform);
@@ -4068,6 +4119,7 @@ mod windows {
                 activated,
                 input_formats,
                 output_formats,
+                format_query_notes,
             });
         }
 
@@ -5269,6 +5321,7 @@ mod windows {
                 codec.encode_activation_supported = Some(capability.activated.clone());
                 codec.encode_input_formats = capability.input_formats.clone();
                 codec.encode_output_formats = capability.output_formats.clone();
+                codec.encode_format_query_notes = capability.format_query_notes.clone();
             }
         }
         if vendor_id == 0x10DE {
