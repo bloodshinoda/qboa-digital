@@ -823,6 +823,9 @@ pub struct VideoCodecInfo {
     /// Subtipos de mídia expostos pelo encoder como saída.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub encode_output_formats: Vec<String>,
+    /// Falhas HRESULT durante a enumeração/negociação dos tipos de mídia.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub encode_format_query_notes: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decode_profiles: Vec<String>,
 }
