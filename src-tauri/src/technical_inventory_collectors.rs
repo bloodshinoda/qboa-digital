@@ -3824,8 +3824,7 @@ mod windows {
             GUID::from_u128(0xf79eac7d_e545_4387_bdee_d647d7bde42a);
         const MF_MEDIA_TYPE_VIDEO: GUID = GUID::from_u128(0x73646976_0000_0010_8000_00aa00389b71);
         const MF_MT_SUBTYPE: GUID = GUID::from_u128(0xf7e34c9a_42e8_4714_b74b_cb29d72c35e5);
-        const MF_TRANSFORM_ASYNC: GUID =
-            GUID::from_u128(0xf81a699a_649a_497d_8c73_29f8fed6ad7a);
+        const MF_TRANSFORM_ASYNC: GUID = GUID::from_u128(0xf81a699a_649a_497d_8c73_29f8fed6ad7a);
         const MF_TRANSFORM_ASYNC_UNLOCK: GUID =
             GUID::from_u128(0xe5666d6b_3422_4eb6_a421_da7db1f8e207);
         const IID_IMF_TRANSFORM: GUID = GUID::from_u128(0xbf94c121_5b05_4e6f_8000_ba598961414d);
@@ -4019,19 +4018,11 @@ mod windows {
                                 unsafe { std::mem::transmute(*attributes_vtable.add(2)) };
                             let mut is_async = 0u32;
                             let async_result = unsafe {
-                                get_uint32(
-                                    transform_attributes,
-                                    &MF_TRANSFORM_ASYNC,
-                                    &mut is_async,
-                                )
+                                get_uint32(transform_attributes, &MF_TRANSFORM_ASYNC, &mut is_async)
                             };
                             if async_result >= 0 && is_async != 0 {
                                 let unlock_result = unsafe {
-                                    set_uint32(
-                                        transform_attributes,
-                                        &MF_TRANSFORM_ASYNC_UNLOCK,
-                                        1,
-                                    )
+                                    set_uint32(transform_attributes, &MF_TRANSFORM_ASYNC_UNLOCK, 1)
                                 };
                                 if unlock_result < 0 {
                                     async_unlocked = false;
@@ -4066,14 +4057,16 @@ mod windows {
                                     }
                                     break;
                                 }
-                                let media_vtable = unsafe { *(media_type as *mut *mut *mut c_void) };
+                                let media_vtable =
+                                    unsafe { *(media_type as *mut *mut *mut c_void) };
                                 let get_guid: GetGuid =
                                     unsafe { std::mem::transmute(*media_vtable.add(10)) };
                                 let release_media: Release =
                                     unsafe { std::mem::transmute(*media_vtable.add(2)) };
                                 let mut media_subtype = GUID::zeroed();
-                                if unsafe { get_guid(media_type, &MF_MT_SUBTYPE, &mut media_subtype) }
-                                    >= 0
+                                if unsafe {
+                                    get_guid(media_type, &MF_MT_SUBTYPE, &mut media_subtype)
+                                } >= 0
                                 {
                                     if let Some((_, label)) = known_formats
                                         .iter()
