@@ -3992,11 +3992,11 @@ mod windows {
                         let get_transform_attributes: GetTransformAttributes =
                             unsafe { std::mem::transmute(*transform_vtable.add(8)) };
                         let get_input: GetAvailableType =
-                            unsafe { std::mem::transmute(*transform_vtable.add(9)) };
+                            unsafe { std::mem::transmute(*transform_vtable.add(13)) };
                         let get_output: GetAvailableType =
-                            unsafe { std::mem::transmute(*transform_vtable.add(10)) };
+                            unsafe { std::mem::transmute(*transform_vtable.add(14)) };
                         let set_input: SetInputType =
-                            unsafe { std::mem::transmute(*transform_vtable.add(11)) };
+                            unsafe { std::mem::transmute(*transform_vtable.add(15)) };
                         let release_transform: Release =
                             unsafe { std::mem::transmute(*transform_vtable.add(2)) };
 
