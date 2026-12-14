@@ -3759,6 +3759,10 @@ mod windows {
         type GetAvailableType =
             unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> i32;
         type SetInputType = unsafe extern "system" fn(*mut c_void, u32, *mut c_void, u32) -> i32;
+        type GetTransformAttributes =
+            unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32;
+        type GetUint32 = unsafe extern "system" fn(*mut c_void, *const GUID, *mut u32) -> i32;
+        type SetUint32 = unsafe extern "system" fn(*mut c_void, *const GUID, u32) -> i32;
         type GetGuid = unsafe extern "system" fn(*mut c_void, *const GUID, *mut GUID) -> i32;
 
         #[repr(C)]
@@ -3819,7 +3823,11 @@ mod windows {
         const MFT_CATEGORY_VIDEO_ENCODER: GUID =
             GUID::from_u128(0xf79eac7d_e545_4387_bdee_d647d7bde42a);
         const MF_MEDIA_TYPE_VIDEO: GUID = GUID::from_u128(0x73646976_0000_0010_8000_00aa00389b71);
-        const MF_MT_SUBTYPE: GUID = GUID::from_u128(0xf7e34c9a_42e8_4714_b74b_cB29d72c35e5);
+        const MF_MT_SUBTYPE: GUID = GUID::from_u128(0xf7e34c9a_42e8_4714_b74b_cb29d72c35e5);
+        const MF_TRANSFORM_ASYNC: GUID =
+            GUID::from_u128(0xf81a699a_649a_497d_8c73_29f8fed6ad7a);
+        const MF_TRANSFORM_ASYNC_UNLOCK: GUID =
+            GUID::from_u128(0xe5666d6b_3422_4eb6_a421_da7db1f8e207);
         const IID_IMF_TRANSFORM: GUID = GUID::from_u128(0xbf94c121_5b05_4e6f_8000_ba598961414d);
 
         let adapter_desc = match unsafe { adapter.GetDesc1() } {
@@ -3981,18 +3989,70 @@ mod windows {
                     if hr >= 0 && !transform.is_null() {
                         activation_succeeded = true;
                         let transform_vtable = unsafe { *(transform as *mut *mut *mut c_void) };
-                        // IMFTransform::GetInputAvailableType / GetOutputAvailableType.
+                        let get_transform_attributes: GetTransformAttributes =
+                            unsafe { std::mem::transmute(*transform_vtable.add(8)) };
                         let get_input: GetAvailableType =
-                            unsafe { std::mem::transmute(*transform_vtable.add(13)) };
+                            unsafe { std::mem::transmute(*transform_vtable.add(9)) };
                         let get_output: GetAvailableType =
-                            unsafe { std::mem::transmute(*transform_vtable.add(14)) };
+                            unsafe { std::mem::transmute(*transform_vtable.add(10)) };
                         let set_input: SetInputType =
-                            unsafe { std::mem::transmute(*transform_vtable.add(15)) };
+                            unsafe { std::mem::transmute(*transform_vtable.add(11)) };
                         let release_transform: Release =
                             unsafe { std::mem::transmute(*transform_vtable.add(2)) };
 
+                        // IMFTransform::GetAttributes (slot 8) retorna a loja de atributos
+                        // do MFT. MFTs assíncronos precisam ser desbloqueados antes do uso
+                        // fora do pipeline Media Foundation.
+                        let mut transform_attributes = ptr::null_mut();
+                        let attributes_result = unsafe {
+                            get_transform_attributes(transform, &mut transform_attributes)
+                        };
+                        let mut async_unlocked = true;
+                        if attributes_result >= 0 && !transform_attributes.is_null() {
+                            let attributes_vtable =
+                                unsafe { *(transform_attributes as *mut *mut *mut c_void) };
+                            let get_uint32: GetUint32 =
+                                unsafe { std::mem::transmute(*attributes_vtable.add(7)) };
+                            let set_uint32: SetUint32 =
+                                unsafe { std::mem::transmute(*attributes_vtable.add(21)) };
+                            let release_transform_attributes: Release =
+                                unsafe { std::mem::transmute(*attributes_vtable.add(2)) };
+                            let mut is_async = 0u32;
+                            let async_result = unsafe {
+                                get_uint32(
+                                    transform_attributes,
+                                    &MF_TRANSFORM_ASYNC,
+                                    &mut is_async,
+                                )
+                            };
+                            if async_result >= 0 && is_async != 0 {
+                                let unlock_result = unsafe {
+                                    set_uint32(
+                                        transform_attributes,
+                                        &MF_TRANSFORM_ASYNC_UNLOCK,
+                                        1,
+                                    )
+                                };
+                                if unlock_result < 0 {
+                                    async_unlocked = false;
+                                    format_query_notes.push(format!(
+                                        "MF_TRANSFORM_ASYNC_UNLOCK falhou: HRESULT 0x{:08X}.",
+                                        unlock_result as u32
+                                    ));
+                                }
+                            }
+                            unsafe { release_transform_attributes(transform_attributes) };
+                        } else if attributes_result < 0 {
+                            async_unlocked = false;
+                            format_query_notes.push(format!(
+                                "IMFTransform::GetAttributes falhou: HRESULT 0x{:08X}.",
+                                attributes_result as u32
+                            ));
+                        }
+
                         // A saída de muitos encoders só fica enumerável depois que
                         // um tipo de entrada válido é aplicado (em modo TEST_ONLY).
+                        if async_unlocked {
                         for type_index in 0..32u32 {
                             let mut media_type = ptr::null_mut();
                             let type_result =
@@ -4076,6 +4136,12 @@ mod windows {
                                 }
                                 unsafe { release_output(output_type) };
                             }
+                        }
+                        } else {
+                            format_query_notes.push(
+                                "Consulta de formatos ignorada porque o MFT assíncrono não pôde ser desbloqueado."
+                                    .into(),
+                            );
                         }
                         unsafe {
                             release_transform(transform);
