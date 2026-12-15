@@ -5346,20 +5346,72 @@ mod windows {
                     .position(|unit| *unit == 0)
                     .unwrap_or(desc.Description.len());
                 let current_name = String::from_utf16_lossy(&desc.Description[..name_end]);
-                let first_name = matching_name.as_deref().unwrap_or("nome indisponível");
-                return Err(format!(
-                    "Associação DXGI ambígua: {} candidatos correspondem a VEN_{:04X}, DEV_{:04X}, SUBSYS_{:08X}. Primeiro: '{}' (LUID {:08X}:{:08X}); outro: '{}' (LUID {:08X}:{:08X}).",
-                    2,
-                    vendor_id,
-                    device_id,
-                    subsystem_id,
-                    first_name,
-                    first_luid.high_part as u32,
-                    first_luid.low_part,
-                    current_name,
-                    desc.AdapterLuid.HighPart as u32,
-                    desc.AdapterLuid.LowPart
-                ));
+                let current_luid = Luid {
+                    low_part: desc.AdapterLuid.LowPart,
+                    high_part: desc.AdapterLuid.HighPart,
+                };
+
+                // Em GPUs NVIDIA, o CUDA pode identificar qual dos LUIDs DXGI
+                // representa o dispositivo físico. Só desempata com uma
+                // correspondência exata retornada por cuDeviceGetLuid.
+                if vendor_id == 0x10DE {
+                    let first_cuda = query_cuda_capabilities(
+                        dxgi_luid_bytes(first_luid.low_part, first_luid.high_part),
+                        &started_at,
+                    );
+                    let current_cuda = query_cuda_capabilities(
+                        dxgi_luid_bytes(current_luid.low_part, current_luid.high_part),
+                        &started_at,
+                    );
+                    let first_matches = first_cuda.version.state == InventoryValueState::Available;
+                    let current_matches =
+                        current_cuda.version.state == InventoryValueState::Available;
+
+                    match (first_matches, current_matches) {
+                        (true, false) => break,
+                        (false, true) => {
+                            matching_luid = Some(current_luid);
+                            matching_desc =
+                                Some((desc.DedicatedVideoMemory, desc.SharedSystemMemory));
+                            matching_name = Some(current_name);
+                            matching_adapter = Some(adapter);
+                            break;
+                        }
+                        _ => {
+                            let first_name =
+                                matching_name.as_deref().unwrap_or("nome indisponível");
+                            return Err(format!(
+                                "Associação DXGI continua ambígua após validação CUDA: VEN_{:04X}, DEV_{:04X}, SUBSYS_{:08X}. Primeiro: '{}' (LUID {:08X}:{:08X}, CUDA: {}); segundo: '{}' (LUID {:08X}:{:08X}, CUDA: {}).",
+                                vendor_id,
+                                device_id,
+                                subsystem_id,
+                                first_name,
+                                first_luid.high_part as u32,
+                                first_luid.low_part,
+                                first_matches,
+                                current_name,
+                                current_luid.high_part as u32,
+                                current_luid.low_part,
+                                current_matches
+                            ));
+                        }
+                    }
+                } else {
+                    let first_name = matching_name.as_deref().unwrap_or("nome indisponível");
+                    return Err(format!(
+                        "Associação DXGI ambígua: {} candidatos correspondem a VEN_{:04X}, DEV_{:04X}, SUBSYS_{:08X}. Primeiro: '{}' (LUID {:08X}:{:08X}); outro: '{}' (LUID {:08X}:{:08X}).",
+                        2,
+                        vendor_id,
+                        device_id,
+                        subsystem_id,
+                        first_name,
+                        first_luid.high_part as u32,
+                        first_luid.low_part,
+                        current_name,
+                        current_luid.high_part as u32,
+                        current_luid.low_part
+                    ));
+                }
             }
 
             matching_luid = Some(Luid {
