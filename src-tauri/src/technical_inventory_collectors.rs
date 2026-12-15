@@ -5355,8 +5355,9 @@ mod windows {
                 // representa o dispositivo físico. Só desempata com uma
                 // correspondência exata retornada por cuDeviceGetLuid.
                 if vendor_id == 0x10DE {
-                    let cuda_checked_at = now_utc()
-                        .ok_or_else(|| "Não foi possível obter o horário da validação CUDA.".to_string())?;
+                    let cuda_checked_at = now_utc().ok_or_else(|| {
+                        "Não foi possível obter o horário da validação CUDA.".to_string()
+                    })?;
                     let first_cuda = query_cuda_capabilities(
                         dxgi_luid_bytes(first_luid.low_part, first_luid.high_part),
                         &cuda_checked_at,
