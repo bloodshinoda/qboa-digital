@@ -5383,10 +5383,16 @@ mod windows {
                         _ => {
                             let first_name =
                                 matching_name.as_deref().unwrap_or("nome indisponível");
-                            let first_cuda_note =
-                                first_cuda.version.note.as_deref().unwrap_or("sem detalhe informado");
-                            let current_cuda_note =
-                                current_cuda.version.note.as_deref().unwrap_or("sem detalhe informado");
+                            let first_cuda_note = first_cuda
+                                .version
+                                .note
+                                .as_deref()
+                                .unwrap_or("sem detalhe informado");
+                            let current_cuda_note = current_cuda
+                                .version
+                                .note
+                                .as_deref()
+                                .unwrap_or("sem detalhe informado");
                             return Err(format!(
                                 "Associação DXGI continua ambígua após validação CUDA: VEN_{:04X}, DEV_{:04X}, SUBSYS_{:08X}. Primeiro: '{}' (LUID {:08X}:{:08X}, CUDA correspondente: {}, detalhe: {}). Segundo: '{}' (LUID {:08X}:{:08X}, CUDA correspondente: {}, detalhe: {}).",
                                 vendor_id,
