@@ -5355,13 +5355,14 @@ mod windows {
                 // representa o dispositivo físico. Só desempata com uma
                 // correspondência exata retornada por cuDeviceGetLuid.
                 if vendor_id == 0x10DE {
+                    let cuda_checked_at = now_utc()?;
                     let first_cuda = query_cuda_capabilities(
                         dxgi_luid_bytes(first_luid.low_part, first_luid.high_part),
-                        &started_at,
+                        &cuda_checked_at,
                     );
                     let current_cuda = query_cuda_capabilities(
                         dxgi_luid_bytes(current_luid.low_part, current_luid.high_part),
-                        &started_at,
+                        &cuda_checked_at,
                     );
                     let first_matches = first_cuda.version.state == InventoryValueState::Available;
                     let current_matches =
