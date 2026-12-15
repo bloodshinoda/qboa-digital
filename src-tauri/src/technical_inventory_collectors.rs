@@ -5320,7 +5320,7 @@ mod windows {
         let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }
             .map_err(|error| format!("CreateDXGIFactory1 falhou: {error}"))?;
 
-        let mut matching_luid = None;
+        let mut matching_luid: Option<Luid> = None;
         let mut matching_desc = None;
         let mut matching_name = None;
         let mut matching_adapter = None;
