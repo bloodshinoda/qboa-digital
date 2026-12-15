@@ -5339,11 +5339,27 @@ mod windows {
                 continue;
             }
 
-            if matching_luid.is_some() {
-                return Err(
-                    "Mais de um adaptador DXGI corresponde aos IDs PCI do dispositivo; associação ambígua."
-                        .into(),
-                );
+            if let Some(first_luid) = matching_luid {
+                let name_end = desc
+                    .Description
+                    .iter()
+                    .position(|unit| *unit == 0)
+                    .unwrap_or(desc.Description.len());
+                let current_name = String::from_utf16_lossy(&desc.Description[..name_end]);
+                let first_name = matching_name.as_deref().unwrap_or("nome indisponível");
+                return Err(format!(
+                    "Associação DXGI ambígua: {} candidatos correspondem a VEN_{:04X}, DEV_{:04X}, SUBSYS_{:08X}. Primeiro: '{}' (LUID {:08X}:{:08X}); outro: '{}' (LUID {:08X}:{:08X}).",
+                    2,
+                    vendor_id,
+                    device_id,
+                    subsystem_id,
+                    first_name,
+                    first_luid.high_part as u32,
+                    first_luid.low_part,
+                    current_name,
+                    desc.AdapterLuid.HighPart as u32,
+                    desc.AdapterLuid.LowPart
+                ));
             }
 
             matching_luid = Some(Luid {
