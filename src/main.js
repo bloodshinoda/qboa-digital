@@ -4937,7 +4937,7 @@ async function loadMemoryInventory() {
         ["Formato", module.form_factor || "Não informado"],
         ["Slot / banco", [module.device_locator, module.bank_label].filter(Boolean).join(" · ") || "Não informado"],
         ["Frequência configurada", module.configured_speed_mhz ? module.configured_speed_mhz + " MHz" : "Não informada pelo SMBIOS"],
-        ["Ciclo reportado pelo SMBIOS", module.smbios_speed_ns ? module.smbios_speed_ns + " ns" : "Não informado"],
+        ["Velocidade nominal reportada pelo SMBIOS", module.smbios_speed_mhz ? module.smbios_speed_mhz + " MHz" : "Não informada"],
         [profileLabel, module.xmp_expo_max_speed_mhz ? module.xmp_expo_max_speed_mhz + " MHz" : "Não exposto pela API padrão do Windows"],
         ["Latência CAS", module.cas_latency ? "CL" + module.cas_latency : "Não exposta pela API padrão do Windows"],
         ["Largura de dados", module.data_width_bits ? module.data_width_bits + " bits" : "Não informada"],
