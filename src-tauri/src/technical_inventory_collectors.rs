@@ -4160,11 +4160,146 @@ mod windows {
                                 // tipo precisa ser aplicado antes de consultar entradas;
                                 // a próxima iteração negocia outro tipo no mesmo MFT.
                             }
+                            // Alguns encoders (incluindo o MFT NVIDIA) exigem a
+                            // ordem inversa: primeiro um tipo de entrada concreto e,
+                            // depois, um tipo de saída. Só tentamos esse caminho quando
+                            // nenhuma saída foi aceita no fluxo saída -> entrada acima;
+                            // assim preservamos o caminho já validado na Vega 7.
                             if !output_type_configured {
                                 format_query_notes.push(
-                                    "Nenhum tipo de saída pôde ser configurado; os formatos de entrada não foram consultados."
+                                    "A negociação saída -> entrada não foi aceita; tentando entrada -> saída."
                                         .into(),
                                 );
+                                for input_index in 0..32u32 {
+                                    let mut input_type = ptr::null_mut();
+                                    let input_result = unsafe {
+                                        get_input(transform, 0, input_index, &mut input_type)
+                                    };
+                                    if input_result < 0 || input_type.is_null() {
+                                        if input_result != 0xC00D36B9u32 as i32 {
+                                            format_query_notes.push(format!(
+                                                "GetInputAvailableType[0,{input_index}] na tentativa entrada -> saída falhou: HRESULT 0x{:08X}.",
+                                                input_result as u32
+                                            ));
+                                        }
+                                        break;
+                                    }
+
+                                    let input_vtable =
+                                        unsafe { *(input_type as *mut *mut *mut c_void) };
+                                    let get_input_guid: GetGuid =
+                                        unsafe { std::mem::transmute(*input_vtable.add(10)) };
+                                    let release_input: Release =
+                                        unsafe { std::mem::transmute(*input_vtable.add(2)) };
+                                    let mut input_subtype = GUID::zeroed();
+                                    let input_label = if unsafe {
+                                        get_input_guid(
+                                            input_type,
+                                            &MF_MT_SUBTYPE,
+                                            &mut input_subtype,
+                                        )
+                                    } >= 0
+                                    {
+                                        known_formats
+                                            .iter()
+                                            .find(|(guid, _)| *guid == input_subtype)
+                                            .map(|(_, label)| (*label).to_string())
+                                    } else {
+                                        None
+                                    };
+
+                                    let set_input_result =
+                                        unsafe { set_input(transform, 0, input_type, 0) };
+                                    unsafe { release_input(input_type) };
+                                    if set_input_result < 0 {
+                                        format_query_notes.push(format!(
+                                            "SetInputType para entrada {input_index} na tentativa entrada -> saída falhou: HRESULT 0x{:08X}.",
+                                            set_input_result as u32
+                                        ));
+                                        continue;
+                                    }
+                                    if let Some(label) = input_label {
+                                        if !input_formats.iter().any(|value| value == &label) {
+                                            input_formats.push(label);
+                                        }
+                                    }
+
+                                    let mut output_accepted_for_input = false;
+                                    for output_index in 0..32u32 {
+                                        let mut candidate_output = ptr::null_mut();
+                                        let candidate_result = unsafe {
+                                            get_output(
+                                                transform,
+                                                0,
+                                                output_index,
+                                                &mut candidate_output,
+                                            )
+                                        };
+                                        if candidate_result < 0 || candidate_output.is_null() {
+                                            if candidate_result != 0xC00D36B9u32 as i32 {
+                                                format_query_notes.push(format!(
+                                                    "GetOutputAvailableType[0,{output_index}] após entrada {input_index} falhou: HRESULT 0x{:08X}.",
+                                                    candidate_result as u32
+                                                ));
+                                            }
+                                            break;
+                                        }
+
+                                        let output_vtable = unsafe {
+                                            *(candidate_output as *mut *mut *mut c_void)
+                                        };
+                                        let get_output_guid: GetGuid =
+                                            unsafe { std::mem::transmute(*output_vtable.add(10)) };
+                                        let release_output: Release =
+                                            unsafe { std::mem::transmute(*output_vtable.add(2)) };
+                                        let mut output_subtype = GUID::zeroed();
+                                        let output_label = if unsafe {
+                                            get_output_guid(
+                                                candidate_output,
+                                                &MF_MT_SUBTYPE,
+                                                &mut output_subtype,
+                                            )
+                                        } >= 0
+                                        {
+                                            known_formats
+                                                .iter()
+                                                .find(|(guid, _)| *guid == output_subtype)
+                                                .map(|(_, label)| (*label).to_string())
+                                        } else {
+                                            None
+                                        };
+
+                                        let set_output_result = unsafe {
+                                            set_output(transform, 0, candidate_output, 0)
+                                        };
+                                        unsafe { release_output(candidate_output) };
+                                        if set_output_result < 0 {
+                                            format_query_notes.push(format!(
+                                                "SetOutputType para saída {output_index} após entrada {input_index} falhou: HRESULT 0x{:08X}.",
+                                                set_output_result as u32
+                                            ));
+                                            continue;
+                                        }
+
+                                        output_accepted_for_input = true;
+                                        output_type_configured = true;
+                                        if let Some(label) = output_label {
+                                            if !output_formats.iter().any(|value| value == &label) {
+                                                output_formats.push(label);
+                                            }
+                                        }
+                                    }
+                                    if output_accepted_for_input {
+                                        // O MFT pode expor mais de uma saída para a
+                                        // mesma entrada; seguimos enumerando-as.
+                                    }
+                                }
+                                if !output_type_configured {
+                                    format_query_notes.push(
+                                        "Nenhum tipo de saída foi aceito também na tentativa entrada -> saída."
+                                            .into(),
+                                    );
+                                }
                             }
                         } else {
                             format_query_notes.push(
