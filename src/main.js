@@ -543,7 +543,8 @@ function renderCards() {
     });
 
     const updateCard = document.createElement("article");
-    updateCard.className = "card windows-update-card";
+    updateCard.className = "card windows-update-card qboa-activity-target";
+    updateCard.dataset.activity = "idle";
     updateCard.tabIndex = 0;
     updateCard.setAttribute("role", "button");
     updateCard.setAttribute("aria-label", "Windows Update: restaurar o funcionamento das atualizações");
@@ -4706,6 +4707,8 @@ function openWindowsUpdateRepair(cancelButton) {
     if (!accepted) return;
     if (windowsUpdateRepairRunning) return;
     windowsUpdateRepairRunning = true;
+    const updateCard = cancelButton?.closest(".windows-update-card");
+    if (updateCard) updateCard.dataset.activity = "working";
     if (cancelButton) {
       cancelButton.hidden = false;
       cancelButton.disabled = false;
@@ -4725,6 +4728,7 @@ function openWindowsUpdateRepair(cancelButton) {
       await askConfirmation(String(error), "Não foi possível concluir", "Concluído", "Fechar");
     } finally {
       windowsUpdateRepairRunning = false;
+      if (updateCard) updateCard.dataset.activity = "idle";
       if (cancelButton) {
         cancelButton.hidden = true;
         cancelButton.disabled = false;
