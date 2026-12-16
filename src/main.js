@@ -4698,7 +4698,7 @@ async function refreshStorageDisks(preserveSelection = true) {
 function openWindowsUpdateRepair(cancelButton) {
   const confirmed = askConfirmation(
     "O QBoa vai remover somente políticas locais conhecidas por bloquear atualizações, reconfigurar os serviços essenciais e reativar as tarefas do Windows Update. Políticas impostas por domínio ou gerenciamento corporativo podem ser reaplicadas pelo próprio ambiente. Deseja continuar?",
-    "Chuck, esta é a sua chance de se redimir",
+    "Recuperação do Windows Update",
     "Restaurar Windows Update",
     "Cancelar"
   );
@@ -4714,8 +4714,8 @@ function openWindowsUpdateRepair(cancelButton) {
     try {
       appendConsole("Iniciando a recuperação do Windows Update…");
       const result = await Qboa.repairWindowsUpdate();
-      appendConsole(result);
       if (result.startsWith("Recuperação cancelada.")) {
+        appendConsole(result);
         appendConsole("A recuperação foi interrompida e as configurações anteriores foram restauradas.");
       } else {
         appendConsole("Recuperação concluída. Abra Configurações > Windows Update e procure atualizações para confirmar o funcionamento.");
