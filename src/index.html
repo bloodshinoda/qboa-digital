@@ -298,6 +298,13 @@
           <div id="gpu-inventory-details" class="cpu-inventory-details"></div>
           <p id="gpu-sensor-status" class="cpu-sensor-status" role="status"></p>
         </section>
+        <section class="cpu-inventory-panel gpu-capability-panel" aria-label="Capacidades gráficas e de vídeo">
+          <div class="cpu-inventory-heading">
+            <div><h3>Recursos gráficos e de vídeo</h3><p id="gpu-capabilities-summary" aria-live="polite">Aguardando consulta das capacidades por adaptador…</p></div>
+          </div>
+          <div id="gpu-capabilities-details" class="gpu-capabilities-details"></div>
+          <p class="cpu-test-safety-note">Informações identificadas nos drivers e nas APIs disponíveis. A presença de um encoder e a negociação de formatos não representam um teste de codificação de ponta a ponta.</p>
+        </section>
         <div class="cpu-test-profile-picker">
           <label for="gpu-test-profile">Duração do teste</label>
           <select id="gpu-test-profile">
