@@ -324,6 +324,10 @@ const Qboa = {
     return invoke("get_technical_inventory_gpu_snapshot");
   },
 
+  async getTechnicalInventoryFirmwareSnapshot() {
+    return invoke("get_technical_inventory_firmware_snapshot");
+  },
+
   async getTechnicalInventoryDisplaySnapshot() {
     return invoke("get_technical_inventory_display_snapshot");
   },
@@ -927,10 +931,13 @@ async function loadCapabilityInventory(forceRefresh = false) {
   status.textContent = "Coletando evidências do Windows…";
   capabilityInventoryRequest = (async () => {
     try {
-      const report = await Qboa.getCapabilityInventory();
+      const [reportResult] = await Promise.allSettled([Qboa.getCapabilityInventory()]);
+      if (reportResult.status !== "fulfilled") throw reportResult.reason;
+      const report = reportResult.value;
       capabilityInventoryCache = report;
       renderCapabilityInventory(report);
       status.textContent = `Inventário concluído: ${report.capabilities.length} capacidades avaliadas. A coleta não altera configurações.`;
+      void loadFirmwareInventorySnapshot();
     } catch (error) {
       status.textContent = `Não foi possível coletar o inventário: ${String(error)}`;
       system.replaceChildren();
@@ -3196,6 +3203,88 @@ function appendGpuSection(container, title, className = "gpu-capability-section"
   section.appendChild(heading);
   container.appendChild(section);
   return section;
+}
+
+function renderFirmwareInventorySnapshot(snapshot) {
+  const summary = document.getElementById("firmware-inventory-summary");
+  const details = document.getElementById("firmware-inventory-details");
+  if (!summary || !details) return;
+  details.replaceChildren();
+
+  const collection = snapshot?.firmware;
+  if (!collection) {
+    summary.textContent = "A coleta de placa-mãe e firmware não retornou dados.";
+    return;
+  }
+  const states = {
+    available: "Coleta concluída",
+    not_detected: "Não detectado",
+    not_applicable: "Não aplicável",
+    unavailable: "Consulta indisponível",
+    error: "Falha na coleta"
+  };
+  summary.textContent = states[collection.state] || "Estado não informado";
+  const data = collection.data;
+  if (!data) {
+    const note = document.createElement("p");
+    note.className = "cpu-sensor-status";
+    note.textContent = collection.issues?.map((issue) => issue.message).filter(Boolean).join(" ") ||
+      "Não foi possível obter os dados de placa-mãe e firmware.";
+    details.appendChild(note);
+    return;
+  }
+
+  const motherboard = data.motherboard || {};
+  const bios = data.bios || {};
+  const tpm = data.tpm || {};
+  const board = appendGpuSection(details, "Placa-mãe");
+  appendGpuInfoLine(board, "Marca comercial", gpuObservedValue(motherboard.commercial_brand), motherboard.commercial_brand);
+  appendGpuInfoLine(board, "Fabricante SMBIOS", gpuObservedValue(motherboard.smbios_manufacturer), motherboard.smbios_manufacturer);
+  appendGpuInfoLine(board, "Fabricante OEM", gpuObservedValue(motherboard.oem_manufacturer), motherboard.oem_manufacturer);
+  appendGpuInfoLine(board, "Produto / modelo", gpuObservedValue(motherboard.product), motherboard.product);
+  appendGpuInfoLine(board, "Versão", gpuObservedValue(motherboard.version), motherboard.version);
+
+  const firmware = appendGpuSection(details, "BIOS / UEFI");
+  appendGpuInfoLine(firmware, "Fabricante", gpuObservedValue(bios.vendor), bios.vendor);
+  appendGpuInfoLine(firmware, "Versão", gpuObservedValue(bios.version), bios.version);
+  appendGpuInfoLine(firmware, "Data de lançamento", gpuObservedValue(bios.release_date), bios.release_date);
+  const modeLabels = { uefi: "UEFI", legacy: "Legacy / BIOS", unknown: "Desconhecido" };
+  const modeValue = bios.mode?.state === "available" ? (modeLabels[bios.mode.value] || String(bios.mode.value)) : gpuObservedValue(bios.mode);
+  appendGpuInfoLine(firmware, "Modo de inicialização", modeValue, bios.mode);
+  appendGpuInfoLine(firmware, "Secure Boot", gpuObservedValue(data.secure_boot_enabled, "boolean"), data.secure_boot_enabled);
+
+  const tpmSection = appendGpuSection(details, "TPM");
+  appendGpuInfoLine(tpmSection, "Presença", gpuObservedValue(tpm.present, "boolean"), tpm.present);
+  appendGpuInfoLine(tpmSection, "Pronto para uso", gpuObservedValue(tpm.ready, "boolean"), tpm.ready);
+  appendGpuInfoLine(tpmSection, "Habilitado", gpuObservedValue(tpm.enabled, "boolean"), tpm.enabled);
+  appendGpuInfoLine(tpmSection, "Ativado", gpuObservedValue(tpm.activated, "boolean"), tpm.activated);
+  appendGpuInfoLine(tpmSection, "Versão da especificação", gpuObservedValue(tpm.spec_version), tpm.spec_version);
+  appendGpuInfoLine(tpmSection, "Fabricante", gpuObservedValue(tpm.manufacturer), tpm.manufacturer);
+
+  if (Array.isArray(collection.warnings) && collection.warnings.length) {
+    const warning = document.createElement("p");
+    warning.className = "cpu-sensor-status";
+    warning.textContent = collection.warnings.join(" ");
+    details.appendChild(warning);
+  }
+}
+
+async function loadFirmwareInventorySnapshot() {
+  const summary = document.getElementById("firmware-inventory-summary");
+  const details = document.getElementById("firmware-inventory-details");
+  if (!summary || !details) return;
+  summary.textContent = "Consultando placa-mãe, BIOS, TPM e Secure Boot…";
+  details.replaceChildren();
+  try {
+    const snapshot = await Qboa.getTechnicalInventoryFirmwareSnapshot();
+    renderFirmwareInventorySnapshot(snapshot);
+  } catch (error) {
+    summary.textContent = "Não foi possível consultar placa-mãe e firmware.";
+    const note = document.createElement("p");
+    note.className = "cpu-sensor-status";
+    note.textContent = String(error);
+    details.appendChild(note);
+  }
 }
 
 function renderGpuCapabilitiesSnapshot(snapshot) {
