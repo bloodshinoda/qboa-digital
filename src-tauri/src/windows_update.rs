@@ -1,45 +1,133 @@
-use std::process::Command;
+use std::io::{BufRead, BufReader, Read};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
+use tauri::{AppHandle, Emitter};
 
-pub(crate) fn repair() -> Result<String, String> {
+static CANCEL_FILE: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
+
+fn cancel_file() -> &'static Mutex<Option<PathBuf>> {
+    CANCEL_FILE.get_or_init(|| Mutex::new(None))
+}
+
+pub(crate) fn cancel() -> Result<(), String> {
+    let path = cancel_file()
+        .lock()
+        .map_err(|_| "Não foi possível acessar o estado da recuperação.".to_string())?
+        .clone()
+        .ok_or_else(|| "Não há recuperação do Windows Update em execução.".to_string())?;
+    std::fs::write(path, b"cancel")
+        .map_err(|error| format!("Não foi possível solicitar o cancelamento: {error}"))
+}
+
+pub(crate) fn repair(app: AppHandle) -> Result<String, String> {
     #[cfg(not(windows))]
     {
+        let _ = app;
         return Err("O reparo do Windows Update só está disponível no Windows.".to_string());
     }
 
     #[cfg(windows)]
     {
-        let mut command = Command::new("powershell.exe");
-        command.args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            ENABLE_SCRIPT,
-        ]);
-        command.creation_flags(0x08000000);
-        let output = command.output().map_err(|error| {
-            format!("Não foi possível iniciar a recuperação do Windows Update: {error}")
-        })?;
-        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        if output.status.success() {
-            Ok(if stdout.is_empty() {
-                "Recuperação do Windows Update concluída.".to_string()
-            } else {
-                stdout
-            })
-        } else {
-            let detail = if !stderr.is_empty() { stderr } else { stdout };
-            Err(if detail.is_empty() {
-                "A recuperação do Windows Update falhou.".to_string()
-            } else {
-                detail
-            })
+        let path = std::env::temp_dir().join(format!(
+            "qboa-windows-update-cancel-{}.flag",
+            std::process::id()
+        ));
+        if path.exists() {
+            std::fs::remove_file(&path).map_err(|error| {
+                format!("Não foi possível preparar o cancelamento anterior: {error}")
+            })?;
         }
+        {
+            let mut active = cancel_file()
+                .lock()
+                .map_err(|_| "Não foi possível preparar o controle da recuperação.".to_string())?;
+            if active.is_some() {
+                return Err("A recuperação do Windows Update já está em execução.".to_string());
+            }
+            *active = Some(path.clone());
+        }
+
+        let result = (|| {
+            let mut command = Command::new("powershell.exe");
+            command
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-Command",
+                    ENABLE_SCRIPT,
+                ])
+                .env("QBOA_CANCEL_FILE", &path)
+                .creation_flags(0x08000000)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            let mut child = command.spawn().map_err(|error| {
+                format!("Não foi possível iniciar a recuperação do Windows Update: {error}")
+            })?;
+            let stdout = child.stdout.take().ok_or_else(|| {
+                "Não foi possível acompanhar a recuperação do Windows Update.".to_string()
+            })?;
+            let stderr = child.stderr.take().ok_or_else(|| {
+                "Não foi possível acompanhar os erros da recuperação.".to_string()
+            })?;
+            let stderr_reader = std::thread::spawn(move || {
+                let mut output = String::new();
+                let _ = BufReader::new(stderr).read_to_string(&mut output);
+                output
+            });
+            let mut output = String::new();
+            for line in BufReader::new(stdout).lines() {
+                let line = line.map_err(|error| {
+                    format!("Falha ao acompanhar a recuperação do Windows Update: {error}")
+                })?;
+                if let Some(message) = line.strip_prefix("QBOA_PROGRESS|") {
+                    let _ = app.emit(
+                        "qboa-windows-update-progress",
+                        serde_json::json!({ "message": message }),
+                    );
+                }
+                if !line.is_empty() {
+                    output.push_str(&line);
+                    output.push('\n');
+                }
+            }
+            let status = child.wait().map_err(|error| {
+                format!("Não foi possível aguardar a recuperação do Windows Update: {error}")
+            })?;
+            let stderr = stderr_reader.join().unwrap_or_default();
+            if status.code() == Some(1223) && path.exists() {
+                return Ok("Recuperação cancelada. As configurações anteriores foram restauradas.".to_string());
+            }
+            if status.success() {
+                Ok(if output.trim().is_empty() {
+                    "Recuperação do Windows Update concluída.".to_string()
+                } else {
+                    output.trim().to_string()
+                })
+            } else {
+                let detail = if !stderr.trim().is_empty() {
+                    stderr.trim().to_string()
+                } else {
+                    output.trim().to_string()
+                };
+                Err(if detail.is_empty() {
+                    "A recuperação do Windows Update falhou.".to_string()
+                } else {
+                    detail
+                })
+            }
+        })();
+
+        let _ = std::fs::remove_file(&path);
+        if let Ok(mut active) = cancel_file().lock() {
+            *active = None;
+        }
+        result
     }
 }
 
@@ -48,6 +136,7 @@ const ENABLE_SCRIPT: &str = r#"
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $ErrorActionPreference = 'Stop'
+$cancelFile = $env:QBOA_CANCEL_FILE
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -56,13 +145,83 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 
 $messages = [System.Collections.Generic.List[string]]::new()
 $warnings = [System.Collections.Generic.List[string]]::new()
-
-# Remove apenas valores locais conhecidos por bloquear a experiência do Windows Update.
-# Mantém políticas de WSUS, MDM e demais configurações que não são bloqueios explícitos.
 $policyTargets = @(
   @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'; Names = @('DisableWindowsUpdateAccess', 'SetDisableUXWUAccess') },
   @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'; Names = @('NoAutoUpdate') }
 )
+$policySnapshot = @()
+foreach ($target in $policyTargets) {
+  foreach ($valueName in $target.Names) {
+    $exists = $false
+    $value = $null
+    if (Test-Path -LiteralPath $target.Path) {
+      $item = Get-ItemProperty -LiteralPath $target.Path -Name $valueName -ErrorAction SilentlyContinue
+      if ($null -ne $item -and $null -ne $item.$valueName) {
+        $exists = $true
+        $value = $item.$valueName
+      }
+    }
+    $policySnapshot += [pscustomobject]@{ Path = $target.Path; Name = $valueName; Exists = $exists; Value = $value }
+  }
+}
+$serviceNames = @('wuauserv', 'BITS', 'CryptSvc', 'UsoSvc', 'DoSvc', 'WaaSMedicSvc', 'InstallService')
+$serviceSnapshot = @()
+foreach ($name in $serviceNames) {
+  $service = Get-CimInstance Win32_Service -Filter "Name='$name'" -ErrorAction SilentlyContinue
+  if ($service) {
+    $serviceSnapshot += [pscustomobject]@{ Name = $name; StartMode = $service.StartMode; State = $service.State }
+  }
+}
+$taskSnapshot = @()
+foreach ($taskPath in @('\Microsoft\Windows\WindowsUpdate\', '\Microsoft\Windows\UpdateOrchestrator\')) {
+  foreach ($task in @(Get-ScheduledTask -TaskPath $taskPath -ErrorAction SilentlyContinue)) {
+    $taskSnapshot += [pscustomobject]@{ TaskPath = $task.TaskPath; TaskName = $task.TaskName; Enabled = [bool]$task.Settings.Enabled }
+  }
+}
+
+function Restore-PreviousState {
+  Write-Output 'QBOA_PROGRESS|Cancelamento solicitado. Restaurando as configurações anteriores…'
+  foreach ($entry in $policySnapshot) {
+    try {
+      if ($entry.Exists) {
+        if (-not (Test-Path -LiteralPath $entry.Path)) { New-Item -Path $entry.Path -Force | Out-Null }
+        New-ItemProperty -LiteralPath $entry.Path -Name $entry.Name -Value $entry.Value -PropertyType DWord -Force | Out-Null
+      } elseif (Test-Path -LiteralPath $entry.Path) {
+        Remove-ItemProperty -LiteralPath $entry.Path -Name $entry.Name -ErrorAction SilentlyContinue
+      }
+    } catch { $warnings.Add("Não foi possível restaurar a política $($entry.Name): $($_.Exception.Message)") }
+  }
+  foreach ($entry in $serviceSnapshot) {
+    try {
+      $start = switch ($entry.StartMode) { 'Auto' { 'auto' } 'Disabled' { 'disabled' } default { 'demand' } }
+      & sc.exe config $entry.Name 'start=' $start | Out-Null
+      if ($entry.State -eq 'Running') {
+        Start-Service -Name $entry.Name -ErrorAction SilentlyContinue
+      } else {
+        Stop-Service -Name $entry.Name -Force -ErrorAction SilentlyContinue
+      }
+    } catch { $warnings.Add("Não foi possível restaurar o serviço $($entry.Name): $($_.Exception.Message)") }
+  }
+  foreach ($entry in $taskSnapshot) {
+    try {
+      $task = Get-ScheduledTask -TaskPath $entry.TaskPath -TaskName $entry.TaskName -ErrorAction SilentlyContinue
+      if ($task) {
+        if ($entry.Enabled) { Enable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null }
+        else { Disable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null }
+      }
+    } catch { $warnings.Add("Não foi possível restaurar a tarefa $($entry.TaskName): $($_.Exception.Message)") }
+  }
+  foreach ($warning in $warnings) { Write-Output "QBOA_PROGRESS|Aviso durante a restauração: $warning" }
+}
+function Check-Cancel {
+  if (Test-Path -LiteralPath $cancelFile) {
+    Restore-PreviousState
+    exit 1223
+  }
+}
+Write-Output 'QBOA_PROGRESS|Preparação concluída. Verificando políticas locais…'
+Check-Cancel
+
 foreach ($target in $policyTargets) {
   if (-not (Test-Path -LiteralPath $target.Path)) { continue }
   foreach ($valueName in $target.Names) {
@@ -73,6 +232,8 @@ foreach ($target in $policyTargets) {
     }
   }
 }
+Write-Output 'QBOA_PROGRESS|Políticas locais verificadas.'
+Check-Cancel
 
 $services = @(
   @{ Name = 'wuauserv'; Start = 'demand'; Required = $true },
@@ -98,40 +259,37 @@ foreach ($item in $services) {
     $messages.Add("Inicialização de $($item.Name) configurada.")
   }
 }
+Write-Output 'QBOA_PROGRESS|Configuração dos serviços concluída.'
+Check-Cancel
 
 foreach ($name in @('CryptSvc', 'BITS', 'wuauserv')) {
   try {
     $service = Get-Service -Name $name -ErrorAction Stop
-    if ($service.Status -ne 'Running') {
-      Start-Service -Name $name -ErrorAction Stop
-    }
+    if ($service.Status -ne 'Running') { Start-Service -Name $name -ErrorAction Stop }
     $messages.Add("Serviço essencial disponível: $name.")
   } catch {
     throw "Não foi possível iniciar o serviço essencial ${name}: $($_.Exception.Message)"
   }
 }
+Write-Output 'QBOA_PROGRESS|Serviços essenciais iniciados.'
+Check-Cancel
 
 foreach ($taskPath in @('\Microsoft\Windows\WindowsUpdate\', '\Microsoft\Windows\UpdateOrchestrator\')) {
   try {
     $tasks = @(Get-ScheduledTask -TaskPath $taskPath -ErrorAction SilentlyContinue)
     foreach ($task in $tasks) {
-      try {
-        Enable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null
-      } catch {
-        $warnings.Add("Não foi possível reativar a tarefa $($task.TaskName): $($_.Exception.Message)")
-      }
+      try { Enable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null }
+      catch { $warnings.Add("Não foi possível reativar a tarefa $($task.TaskName): $($_.Exception.Message)") }
     }
-    if ($tasks.Count -gt 0) {
-      $messages.Add("Tarefas de atualização verificadas em $taskPath.")
-    }
-  } catch {
-    $warnings.Add("Não foi possível consultar as tarefas em ${taskPath}: $($_.Exception.Message)")
-  }
+    if ($tasks.Count -gt 0) { $messages.Add("Tarefas de atualização verificadas em $taskPath.") }
+  } catch { $warnings.Add("Não foi possível consultar as tarefas em ${taskPath}: $($_.Exception.Message)") }
 }
+Write-Output 'QBOA_PROGRESS|Tarefas agendadas verificadas.'
+Check-Cancel
 
-$messages | ForEach-Object { Write-Output $_ }
-$warnings | ForEach-Object { Write-Output "Aviso: $_" }
-Write-Output 'Recuperação local concluída. Políticas corporativas ou de gerenciamento podem ser reaplicadas pelo Windows.'
+$messages | ForEach-Object { Write-Output "QBOA_PROGRESS|$_" }
+$warnings | ForEach-Object { Write-Output "QBOA_PROGRESS|Aviso: $_" }
+Write-Output 'QBOA_PROGRESS|Recuperação local concluída. Políticas corporativas ou de gerenciamento podem ser reaplicadas pelo Windows.'
 "#;
 
 #[cfg(test)]
@@ -153,6 +311,14 @@ mod tests {
         }
         assert!(ENABLE_SCRIPT.contains("foreach ($name in @('CryptSvc', 'BITS', 'wuauserv'))"));
         assert!(ENABLE_SCRIPT.contains("Start-Service -Name $name"));
+    }
+
+    #[test]
+    fn repair_supports_checkpoint_cancellation_and_rollback() {
+        assert!(ENABLE_SCRIPT.contains("function Check-Cancel"));
+        assert!(ENABLE_SCRIPT.contains("function Restore-PreviousState"));
+        assert!(ENABLE_SCRIPT.contains("QBOA_CANCEL_FILE"));
+        assert!(ENABLE_SCRIPT.contains("exit 1223"));
     }
 
     #[test]
@@ -184,14 +350,5 @@ mod tests {
             "O script de recuperação contém erro de sintaxe: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-    }
-
-    fn repair_sets_utf8_output_encoding() {
-        assert!(ENABLE_SCRIPT.contains("[Console]::OutputEncoding"));
-        assert!(ENABLE_SCRIPT.contains("$OutputEncoding"));
-    }
-
-    fn repair_reports_policy_management_limitations() {
-        assert!(ENABLE_SCRIPT.contains("Políticas corporativas ou de gerenciamento"));
     }
 }
