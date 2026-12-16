@@ -85,14 +85,17 @@ pub(crate) fn repair(app: AppHandle) -> Result<String, String> {
                 let line = line.map_err(|error| {
                     format!("Falha ao acompanhar a recuperação do Windows Update: {error}")
                 })?;
-                if let Some(message) = line.strip_prefix("QBOA_PROGRESS|") {
+                let visible_line = if let Some(message) = line.strip_prefix("QBOA_PROGRESS|") {
                     let _ = app.emit(
                         "qboa-windows-update-progress",
                         serde_json::json!({ "message": message }),
                     );
-                }
-                if !line.is_empty() {
-                    output.push_str(&line);
+                    message
+                } else {
+                    line.as_str()
+                };
+                if !visible_line.is_empty() {
+                    output.push_str(visible_line);
                     output.push('\n');
                 }
             }
