@@ -658,9 +658,7 @@ fn terminate_process_tree(child: &mut std::process::Child) -> Result<(), String>
                 command
                     .args(["/PID", &child.id().to_string(), "/T", "/F"])
                     .status()
-                    .map_err(|error| {
-                        format!("Falha ao encerrar a árvore de processos: {error}")
-                    })?
+                    .map_err(|error| format!("Falha ao encerrar a árvore de processos: {error}"))?
             }
             Err(error) => {
                 return Err(format!(
