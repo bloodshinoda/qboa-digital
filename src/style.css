@@ -1075,6 +1075,20 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 .cpu-inventory-detail { display:grid; gap:3px; padding:9px 10px; border-radius:7px; background:rgba(255,255,255,.055); min-width:0; }
 .cpu-inventory-detail span { color:rgba(255,255,255,.68); font-size:.78rem; }
 .cpu-inventory-detail strong { overflow-wrap:anywhere; font-size:.9rem; }
+.gpu-capabilities-details { display:grid; gap:10px; }
+.gpu-capability-adapter { gap:10px; }
+.gpu-capability-grid,.gpu-codec-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.gpu-capability-section { display:grid; gap:8px; padding-top:8px; border-top:1px solid rgba(255,255,255,.12); }
+.gpu-capability-section > strong { font-size:.86rem; }
+.gpu-capability-api,.gpu-codec-card { display:grid; gap:6px; min-width:0; padding:9px; border-radius:7px; background:rgba(0,0,0,.18); }
+.gpu-capability-api > strong,.gpu-codec-card > strong { font-size:.84rem; }
+.gpu-capability-line { display:grid; gap:2px; min-width:0; }
+.gpu-capability-line span,.gpu-capability-line small { color:rgba(255,255,255,.68); font-size:.75rem; }
+.gpu-capability-line strong { font-size:.82rem; overflow-wrap:anywhere; }
+.gpu-codec-card details { display:grid; gap:4px; }
+.gpu-codec-card summary { cursor:pointer; color:rgba(255,255,255,.76); font-size:.76rem; }
+.gpu-codec-card details small { overflow-wrap:anywhere; color:rgba(255,255,255,.66); font-size:.72rem; }
+@media (max-width:640px) { .gpu-capability-grid,.gpu-codec-grid { grid-template-columns:minmax(0,1fr); } }
 .cpu-sensor-status { padding:9px 11px; border-left:3px solid #f6c66a; background:rgba(246,198,106,.08); border-radius:0 6px 6px 0; }
 .cpu-sensor-status.available { border-left-color:#6ee7a0; background:rgba(110,231,160,.08); }
 .cpu-test-profile-picker label { font-size:.92rem; font-weight:750; }
