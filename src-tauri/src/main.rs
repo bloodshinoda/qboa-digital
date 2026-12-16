@@ -3321,8 +3321,15 @@ async fn manage_windows_service(
 }
 
 #[tauri::command]
-async fn repair_windows_update() -> Result<String, String> {
-    windows_update::repair()
+async fn repair_windows_update(app: AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || windows_update::repair(app))
+        .await
+        .map_err(|error| format!("Falha ao aguardar a recuperação do Windows Update: {error}"))?
+}
+
+#[tauri::command]
+fn cancel_windows_update_repair() -> Result<(), String> {
+    windows_update::cancel()
 }
 
 #[tauri::command]
@@ -3780,6 +3787,7 @@ fn main() {
             list_windows_services,
             manage_windows_service,
             repair_windows_update,
+            cancel_windows_update_repair,
             get_service_profile_state,
             preview_service_profile,
             apply_service_profile,
