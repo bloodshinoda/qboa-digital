@@ -4245,9 +4245,8 @@ mod windows {
                                             break;
                                         }
 
-                                        let output_vtable = unsafe {
-                                            *(candidate_output as *mut *mut *mut c_void)
-                                        };
+                                        let output_vtable =
+                                            unsafe { *(candidate_output as *mut *mut *mut c_void) };
                                         let get_output_guid: GetGuid =
                                             unsafe { std::mem::transmute(*output_vtable.add(10)) };
                                         let release_output: Release =
