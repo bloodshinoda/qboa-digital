@@ -670,6 +670,15 @@ button.copy-pix-button:hover:not(:disabled) {
 }
 .capability-inventory-panel[hidden] { display: none; }
 .firmware-inventory-panel { margin-bottom: 16px; }
+.firmware-inventory-panel #firmware-inventory-details {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+@media (max-width: 640px) {
+  .firmware-inventory-panel #firmware-inventory-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .capability-heading, .capability-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .capability-heading h2 { margin: 0 0 6px; }
 .capability-heading p, .capability-card p { margin: 4px 0 10px; line-height: 1.45; }
