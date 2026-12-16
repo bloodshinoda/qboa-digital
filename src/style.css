@@ -1337,6 +1337,8 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 
 /* Recurso de recuperação do Windows Update — mantido junto ao diagnóstico. */
 .windows-update-card { display:flex; flex-direction:column; min-height:142px; }
+.windows-update-cancel { align-self:flex-start; margin-top:12px; }
+.windows-update-cancel[hidden] { display:none !important; }
 .windows-update-recommendation { display:block; margin-top:auto; padding-top:14px; color:#c7e8d4; font-size:.68rem; letter-spacing:.07em; text-transform:uppercase; }
 
 .cleanup-preparation-actions { display:flex; justify-content:flex-end; gap:10px; padding-top:4px; }
