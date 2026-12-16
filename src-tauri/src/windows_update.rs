@@ -106,9 +106,13 @@ pub(crate) fn repair(app: AppHandle) -> Result<String, String> {
             if status.code() == Some(1223) && path.exists() {
                 let rollback_warnings = output.contains("Aviso durante a restauração:");
                 return Ok(if rollback_warnings {
-                    format!("Recuperação cancelada. A restauração terminou com avisos:\n{}", output.trim())
+                    format!(
+                        "Recuperação cancelada. A restauração terminou com avisos:\n{}",
+                        output.trim()
+                    )
                 } else {
-                    "Recuperação cancelada. As configurações anteriores foram restauradas.".to_string()
+                    "Recuperação cancelada. As configurações anteriores foram restauradas."
+                        .to_string()
                 });
             }
             if status.success() {
