@@ -3832,7 +3832,8 @@ mod windows {
         const MF_MT_FRAME_SIZE: GUID = GUID::from_u128(0x1652c33d_d6b2_4012_b834_72030849a37d);
         const MF_MT_FRAME_RATE: GUID = GUID::from_u128(0xc459a2e8_3d2c_4e44_b132_fee5156c7bb0);
         const MF_MT_INTERLACE_MODE: GUID = GUID::from_u128(0xe2724bb8_e676_4806_b4b2_a8d6efb44ccd);
-        const MF_MT_PIXEL_ASPECT_RATIO: GUID = GUID::from_u128(0xc6376a1e_8d0a_4027_be45_6d9a0ad39bb6);
+        const MF_MT_PIXEL_ASPECT_RATIO: GUID =
+            GUID::from_u128(0xc6376a1e_8d0a_4027_be45_6d9a0ad39bb6);
         const MF_MT_MPEG2_PROFILE: GUID = GUID::from_u128(0xad76a80b_2d5c_4e0b_b375_64e520137036);
         const MF_TRANSFORM_ASYNC: GUID = GUID::from_u128(0xf81a699a_649a_497d_8c73_29f8fed6ad7a);
         const MF_TRANSFORM_ASYNC_UNLOCK: GUID =
@@ -4129,19 +4130,35 @@ mod windows {
                                             )
                                         },
                                         unsafe {
-                                            set_media_uint32(output_type, &MF_MT_AVG_BITRATE, 8_000_000)
+                                            set_media_uint32(
+                                                output_type,
+                                                &MF_MT_AVG_BITRATE,
+                                                8_000_000,
+                                            )
                                         },
                                         unsafe {
-                                            set_media_uint64(output_type, &MF_MT_FRAME_SIZE, frame_size)
+                                            set_media_uint64(
+                                                output_type,
+                                                &MF_MT_FRAME_SIZE,
+                                                frame_size,
+                                            )
                                         },
                                         unsafe {
-                                            set_media_uint64(output_type, &MF_MT_FRAME_RATE, frame_rate)
+                                            set_media_uint64(
+                                                output_type,
+                                                &MF_MT_FRAME_RATE,
+                                                frame_rate,
+                                            )
                                         },
                                         unsafe {
                                             set_media_uint32(output_type, &MF_MT_INTERLACE_MODE, 2)
                                         },
                                         unsafe {
-                                            set_media_uint32(output_type, &MF_MT_MPEG2_PROFILE, profile)
+                                            set_media_uint32(
+                                                output_type,
+                                                &MF_MT_MPEG2_PROFILE,
+                                                profile,
+                                            )
                                         },
                                         unsafe {
                                             set_media_uint64(
