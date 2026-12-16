@@ -15,7 +15,7 @@ pub(crate) struct MemoryModule {
     pub part_number: Option<String>,
     pub memory_type: Option<String>,
     pub configured_speed_mhz: Option<u32>,
-    pub smbios_speed_ns: Option<u32>,
+    pub smbios_speed_mhz: Option<u32>,
     pub form_factor: Option<String>,
     pub data_width_bits: Option<u32>,
     pub total_width_bits: Option<u32>,
@@ -92,7 +92,7 @@ $modules = @($dimm | ForEach-Object {
     part_number = Clean-Text $_.PartNumber
     memory_type = Memory-TypeName $_.SMBIOSMemoryType
     configured_speed_mhz = $configured
-    smbios_speed_ns = $speedNs
+    smbios_speed_mhz = $rated
     form_factor = $form
     data_width_bits = Positive-UInt $_.DataWidth
     total_width_bits = Positive-UInt $_.TotalWidth
@@ -196,7 +196,7 @@ mod tests {
                 part_number: Some("Example-8G".to_string()),
                 memory_type: Some("DDR4".to_string()),
                 configured_speed_mhz: Some(3200),
-                smbios_speed_ns: None,
+                smbios_speed_mhz: Some(3600),
                 form_factor: Some("DIMM".to_string()),
                 data_width_bits: Some(64),
                 total_width_bits: Some(72),
@@ -210,6 +210,7 @@ mod tests {
         };
         let json = serde_json::to_value(inventory).unwrap();
         assert_eq!(json["modules"][0]["configured_speed_mhz"], 3200);
+        assert_eq!(json["modules"][0]["smbios_speed_mhz"], 3600);
         assert!(json["modules"][0]["xmp_expo_max_speed_mhz"].is_null());
         assert!(json["modules"][0]["cas_latency"].is_null());
         assert_eq!(json["slot_count"], 4);
