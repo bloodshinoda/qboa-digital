@@ -320,6 +320,10 @@ const Qboa = {
     return invoke("get_gpu_inventory");
   },
 
+  async getTechnicalInventoryGpuSnapshot() {
+    return invoke("get_technical_inventory_gpu_snapshot");
+  },
+
   async getTechnicalInventoryDisplaySnapshot() {
     return invoke("get_technical_inventory_display_snapshot");
   },
@@ -3151,6 +3155,206 @@ function gpuTestStatusLabel(status) {
   })[status] || "Aguardando resultado.";
 }
 
+function gpuObservedValue(field, kind = "text") {
+  if (!field || typeof field !== "object") return "Não informado";
+  if (field.state === "available" && field.value !== null && field.value !== undefined) {
+    if (kind === "boolean") return field.value ? "Identificado" : "Não identificado";
+    if (Array.isArray(field.value)) return field.value.length ? field.value.join(", ") : "Nenhum listado";
+    return String(field.value);
+  }
+  const states = {
+    not_detected: "Não detectado",
+    not_applicable: "Não aplicável",
+    unavailable: "Não disponível pela fonte",
+    error: "Falha na consulta"
+  };
+  return states[field.state] || "Não informado";
+}
+
+function appendGpuInfoLine(container, label, value, field = null) {
+  const line = document.createElement("div");
+  line.className = "gpu-capability-line";
+  const caption = document.createElement("span");
+  caption.textContent = label;
+  const content = document.createElement("strong");
+  content.textContent = value;
+  line.append(caption, content);
+  const source = displayObservedSource(field);
+  if (source) {
+    const note = document.createElement("small");
+    note.textContent = source;
+    line.appendChild(note);
+  }
+  container.appendChild(line);
+}
+
+function appendGpuSection(container, title, className = "gpu-capability-section") {
+  const section = document.createElement("section");
+  section.className = className;
+  const heading = document.createElement("strong");
+  heading.textContent = title;
+  section.appendChild(heading);
+  container.appendChild(section);
+  return section;
+}
+
+function renderGpuCapabilitiesSnapshot(snapshot) {
+  const summary = document.getElementById("gpu-capabilities-summary");
+  const details = document.getElementById("gpu-capabilities-details");
+  if (!summary || !details) return;
+  details.replaceChildren();
+
+  const collection = snapshot?.gpu;
+  if (!collection) {
+    summary.textContent = "A coleta das capacidades gráficas não retornou dados.";
+    return;
+  }
+  const collectionStates = {
+    available: "Coleta concluída",
+    not_detected: "Nenhum adaptador identificado",
+    not_applicable: "Não aplicável",
+    unavailable: "Consulta indisponível",
+    error: "Falha na coleta"
+  };
+  const adapters = Array.isArray(collection.data?.adapters) ? collection.data.adapters : [];
+  summary.textContent = (collectionStates[collection.state] || "Estado não informado") +
+    " · " + adapters.length + " adaptador(es)";
+  if (!adapters.length) {
+    const note = document.createElement("p");
+    note.className = "cpu-sensor-status";
+    note.textContent = collection.issues?.map((issue) => issue.message).filter(Boolean).join(" ") ||
+      (collection.state === "available" ? "A enumeração foi concluída sem adaptadores gráficos." : "Não foi possível enumerar os adaptadores gráficos.");
+    details.appendChild(note);
+    return;
+  }
+
+  adapters.forEach((adapter) => {
+    const card = document.createElement("article");
+    card.className = "cpu-inventory-detail gpu-capability-adapter";
+    const title = document.createElement("strong");
+    title.textContent = gpuObservedValue(adapter.name, "text");
+    card.appendChild(title);
+
+    const identity = document.createElement("div");
+    identity.className = "gpu-capability-grid";
+    appendGpuInfoLine(identity, "Fabricante", gpuObservedValue(adapter.vendor), adapter.vendor);
+    appendGpuInfoLine(identity, "Tipo", gpuObservedValue(adapter.adapter_kind));
+    appendGpuInfoLine(identity, "Driver", gpuObservedValue(adapter.driver_version), adapter.driver_version);
+    appendGpuInfoLine(identity, "Provedor", gpuObservedValue(adapter.driver_provider), adapter.driver_provider);
+    appendGpuInfoLine(identity, "Memória dedicada", adapter.dedicated_memory_bytes?.value != null
+      ? formatMemoryBytes(adapter.dedicated_memory_bytes.value) : gpuObservedValue(adapter.dedicated_memory_bytes), adapter.dedicated_memory_bytes);
+    appendGpuInfoLine(identity, "Memória compartilhada", adapter.shared_memory_bytes?.value != null
+      ? formatMemoryBytes(adapter.shared_memory_bytes.value) : gpuObservedValue(adapter.shared_memory_bytes), adapter.shared_memory_bytes);
+    appendGpuInfoLine(identity, "Adaptador principal", gpuObservedValue(adapter.is_primary, "boolean"), adapter.is_primary);
+    appendGpuInfoLine(identity, "Saídas ativas", gpuObservedValue(adapter.active_outputs), adapter.active_outputs);
+    card.appendChild(identity);
+
+    const graphics = Array.isArray(adapter.graphics_apis) ? adapter.graphics_apis : [];
+    const compute = Array.isArray(adapter.compute_apis) ? adapter.compute_apis : [];
+    const codecs = Array.isArray(adapter.video_codecs) ? adapter.video_codecs : [];
+
+    if (graphics.length) {
+      const section = appendGpuSection(card, "APIs gráficas");
+      const grid = document.createElement("div");
+      grid.className = "gpu-capability-grid";
+      graphics.forEach((api) => {
+        const apiCard = document.createElement("div");
+        apiCard.className = "gpu-capability-api";
+        const apiTitle = document.createElement("strong");
+        apiTitle.textContent = api.api || "API gráfica";
+        apiCard.appendChild(apiTitle);
+        const values = [
+          ["Versão", gpuObservedValue(api.version), api.version],
+          ["Feature level", gpuObservedValue(api.feature_level), api.feature_level]
+        ];
+        if (api.glsl_version) values.push(["GLSL", gpuObservedValue(api.glsl_version), api.glsl_version]);
+        if (api.gl_vendor) values.push(["GL_VENDOR", gpuObservedValue(api.gl_vendor), api.gl_vendor]);
+        if (api.gl_renderer) values.push(["GL_RENDERER", gpuObservedValue(api.gl_renderer), api.gl_renderer]);
+        values.forEach(([label, value, field]) => appendGpuInfoLine(apiCard, label, value, field));
+        if (Array.isArray(api.extensions) && api.extensions.length) {
+          const extensionNote = document.createElement("small");
+          extensionNote.textContent = api.extensions.length + " extensão(ões) identificada(s)";
+          apiCard.appendChild(extensionNote);
+        }
+        grid.appendChild(apiCard);
+      });
+      section.appendChild(grid);
+    }
+
+    if (compute.length) {
+      const section = appendGpuSection(card, "APIs de computação");
+      const grid = document.createElement("div");
+      grid.className = "gpu-capability-grid";
+      compute.forEach((api) => {
+        const apiCard = document.createElement("div");
+        apiCard.className = "gpu-capability-api";
+        const apiTitle = document.createElement("strong");
+        apiTitle.textContent = api.api || "API de computação";
+        apiCard.appendChild(apiTitle);
+        appendGpuInfoLine(apiCard, "Versão", gpuObservedValue(api.version), api.version);
+        if (api.driver_version) appendGpuInfoLine(apiCard, "Driver", gpuObservedValue(api.driver_version), api.driver_version);
+        if (api.device_name) appendGpuInfoLine(apiCard, "Dispositivo", gpuObservedValue(api.device_name), api.device_name);
+        if (Array.isArray(api.extensions) && api.extensions.length) {
+          const extensionNote = document.createElement("small");
+          extensionNote.textContent = api.extensions.length + " extensão(ões) identificada(s)";
+          apiCard.appendChild(extensionNote);
+        }
+        grid.appendChild(apiCard);
+      });
+      section.appendChild(grid);
+    }
+
+    const codecSection = appendGpuSection(card, "Decodificação e codificação de vídeo");
+    if (!codecs.length) {
+      const note = document.createElement("small");
+      note.textContent = "Nenhuma capacidade de codec foi identificada nesta coleta.";
+      codecSection.appendChild(note);
+    } else {
+      const codecGrid = document.createElement("div");
+      codecGrid.className = "gpu-codec-grid";
+      codecs.forEach((codec) => {
+        const codecCard = document.createElement("div");
+        codecCard.className = "gpu-codec-card";
+        const codecTitle = document.createElement("strong");
+        codecTitle.textContent = codec.codec || "Codec";
+        codecCard.appendChild(codecTitle);
+        appendGpuInfoLine(codecCard, "Decodificação", gpuObservedValue(codec.decode_supported, "boolean"), codec.decode_supported);
+        if (Array.isArray(codec.decode_profiles) && codec.decode_profiles.length) {
+          appendGpuInfoLine(codecCard, "Perfis de decodificação", codec.decode_profiles.join(", "));
+        }
+        appendGpuInfoLine(codecCard, "Encoder identificado", gpuObservedValue(codec.encode_supported, "boolean"), codec.encode_supported);
+        if (codec.encode_activation_supported) {
+          appendGpuInfoLine(codecCard, "Ativação do encoder", gpuObservedValue(codec.encode_activation_supported, "boolean"), codec.encode_activation_supported);
+        }
+        if (codec.encode_input_formats?.length) appendGpuInfoLine(codecCard, "Entradas aceitas", codec.encode_input_formats.join(", "));
+        if (codec.encode_output_formats?.length) appendGpuInfoLine(codecCard, "Saídas expostas", codec.encode_output_formats.join(", "));
+        if (codec.encode_format_query_notes?.length) {
+          const notes = document.createElement("details");
+          const notesTitle = document.createElement("summary");
+          notesTitle.textContent = "Observações da negociação (" + codec.encode_format_query_notes.length + ")";
+          notes.appendChild(notesTitle);
+          codec.encode_format_query_notes.forEach((message) => {
+            const note = document.createElement("small");
+            note.textContent = message;
+            notes.appendChild(note);
+          });
+          codecCard.appendChild(notes);
+        }
+        codecGrid.appendChild(codecCard);
+      });
+      codecSection.appendChild(codecGrid);
+    }
+    details.appendChild(card);
+  });
+
+  if (Array.isArray(collection.warnings) && collection.warnings.length) {
+    const warning = document.createElement("p");
+    warning.className = "cpu-sensor-status";
+    warning.textContent = collection.warnings.join(" ");
+    details.appendChild(warning);
+  }
+}
+
 async function loadGpuInventory() {
   const summary = document.getElementById("gpu-inventory-summary");
   const details = document.getElementById("gpu-inventory-details");
@@ -3162,8 +3366,23 @@ async function loadGpuInventory() {
   summary.textContent = "Consultando adaptadores gráficos e sensores…";
   details.replaceChildren();
   sensor.textContent = "";
-  try {
-    const inventory = await Qboa.getGpuInventory();
+  document.getElementById("gpu-capabilities-summary").textContent = "Consultando APIs gráficas, computação e codecs…";
+  document.getElementById("gpu-capabilities-details").replaceChildren();
+
+  const [thermalResult, capabilityResult] = await Promise.allSettled([
+    Qboa.getGpuInventory(),
+    Qboa.getTechnicalInventoryGpuSnapshot()
+  ]);
+
+  if (capabilityResult.status === "fulfilled") {
+    renderGpuCapabilitiesSnapshot(capabilityResult.value);
+  } else {
+    document.getElementById("gpu-capabilities-summary").textContent =
+      "Não foi possível consultar as capacidades gráficas: " + String(capabilityResult.reason);
+  }
+
+  if (thermalResult.status === "fulfilled") {
+    const inventory = thermalResult.value;
     gpuInventorySnapshot = inventory;
     const adapters = Array.isArray(inventory.adapters) ? inventory.adapters : [];
     summary.textContent = adapters.length + " adaptador(es) gráfico(s) identificado(s)";
@@ -3191,15 +3410,15 @@ async function loadGpuInventory() {
     sensor.classList.toggle("available", inventory.sensor_available);
     document.getElementById("gpu-test-start").disabled =
       !inventory.sensor_available || ["running", "cancelling"].includes(gpuTestSessionSnapshot?.lifecycle);
-  } catch (error) {
+  } else {
     gpuInventorySnapshot = null;
-    summary.textContent = "Não foi possível consultar a GPU: " + String(error);
-    sensor.textContent = "Sem inventário confiável, o teste não será iniciado.";
+    summary.textContent = "Não foi possível consultar os sensores da GPU: " + String(thermalResult.reason);
+    sensor.textContent = "Sem inventário térmico confiável, o teste não será iniciado.";
     document.getElementById("gpu-test-start").disabled = true;
-  } finally {
-    refresh.disabled = false;
-    setDiagnosticActivity("inventory:gpu", false);
   }
+
+  refresh.disabled = false;
+  setDiagnosticActivity("inventory:gpu", false);
 }
 
 function renderGpuTestSession(session) {
