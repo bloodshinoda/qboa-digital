@@ -669,6 +669,7 @@ button.copy-pix-button:hover:not(:disabled) {
   border-radius: 10px;
 }
 .capability-inventory-panel[hidden] { display: none; }
+.firmware-inventory-panel { margin-bottom: 16px; }
 .capability-heading, .capability-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .capability-heading h2 { margin: 0 0 6px; }
 .capability-heading p, .capability-card p { margin: 4px 0 10px; line-height: 1.45; }
