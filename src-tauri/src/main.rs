@@ -650,11 +650,28 @@ fn run_command(
 fn terminate_process_tree(child: &mut std::process::Child) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        let status = Command::new("taskkill")
-            .args(["/PID", &child.id().to_string(), "/T", "/F"])
-            .status()
-            .map_err(|error| format!("Falha ao encerrar a árvore de processos: {error}"))?;
+        let status = match child.try_wait() {
+            Ok(Some(_)) => return Ok(()),
+            Ok(None) => {
+                let mut command = Command::new("taskkill");
+                configure_hidden_console(&mut command);
+                command
+                    .args(["/PID", &child.id().to_string(), "/T", "/F"])
+                    .status()
+                    .map_err(|error| {
+                        format!("Falha ao encerrar a árvore de processos: {error}")
+                    })?
+            }
+            Err(error) => {
+                return Err(format!(
+                    "Falha ao verificar o processo antes do cancelamento: {error}"
+                ));
+            }
+        };
         if !status.success() {
+            if child.try_wait().ok().flatten().is_some() {
+                return Ok(());
+            }
             return Err(
                 "Não foi possível confirmar o encerramento da árvore de processos.".to_string(),
             );
