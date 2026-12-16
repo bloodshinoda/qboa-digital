@@ -3212,61 +3212,45 @@ function renderFirmwareInventorySnapshot(snapshot) {
   details.replaceChildren();
 
   const collection = snapshot?.firmware;
-  if (!collection) {
-    summary.textContent = "A coleta de placa-mãe e firmware não retornou dados.";
-    return;
-  }
-  const states = {
-    available: "Coleta concluída",
-    not_detected: "Não detectado",
-    not_applicable: "Não aplicável",
-    unavailable: "Consulta indisponível",
-    error: "Falha na coleta"
-  };
-  summary.textContent = states[collection.state] || "Estado não informado";
-  const data = collection.data;
+  const data = collection?.data;
   if (!data) {
-    const note = document.createElement("p");
-    note.className = "cpu-sensor-status";
-    note.textContent = collection.issues?.map((issue) => issue.message).filter(Boolean).join(" ") ||
-      "Não foi possível obter os dados de placa-mãe e firmware.";
-    details.appendChild(note);
+    summary.textContent = "Informações de placa-mãe e firmware indisponíveis.";
     return;
   }
+
+  const appendAvailable = (container, label, field, kind = "text") => {
+    if (!field || field.state !== "available" || field.value === null || field.value === undefined || field.value === "") return false;
+    const value = kind === "boolean" ? (field.value ? "Habilitado" : "Desabilitado") : String(field.value);
+    appendGpuInfoLine(container, label, value);
+    return true;
+  };
 
   const motherboard = data.motherboard || {};
   const bios = data.bios || {};
-  const tpm = data.tpm || {};
   const board = appendGpuSection(details, "Placa-mãe");
-  appendGpuInfoLine(board, "Marca comercial", gpuObservedValue(motherboard.commercial_brand), motherboard.commercial_brand);
-  appendGpuInfoLine(board, "Fabricante SMBIOS", gpuObservedValue(motherboard.smbios_manufacturer), motherboard.smbios_manufacturer);
-  appendGpuInfoLine(board, "Fabricante OEM", gpuObservedValue(motherboard.oem_manufacturer), motherboard.oem_manufacturer);
-  appendGpuInfoLine(board, "Produto / modelo", gpuObservedValue(motherboard.product), motherboard.product);
-  appendGpuInfoLine(board, "Versão", gpuObservedValue(motherboard.version), motherboard.version);
+  const manufacturer = motherboard.commercial_brand?.state === "available"
+    ? motherboard.commercial_brand
+    : motherboard.smbios_manufacturer?.state === "available"
+      ? motherboard.smbios_manufacturer
+      : motherboard.oem_manufacturer;
+  appendAvailable(board, "Fabricante", manufacturer);
+  appendAvailable(board, "Modelo", motherboard.product);
+  appendAvailable(board, "Versão", motherboard.version);
 
   const firmware = appendGpuSection(details, "BIOS / UEFI");
-  appendGpuInfoLine(firmware, "Fabricante", gpuObservedValue(bios.vendor), bios.vendor);
-  appendGpuInfoLine(firmware, "Versão", gpuObservedValue(bios.version), bios.version);
-  appendGpuInfoLine(firmware, "Data de lançamento", gpuObservedValue(bios.release_date), bios.release_date);
-  const modeLabels = { uefi: "UEFI", legacy: "Legacy / BIOS", unknown: "Desconhecido" };
-  const modeValue = bios.mode?.state === "available" ? (modeLabels[bios.mode.value] || String(bios.mode.value)) : gpuObservedValue(bios.mode);
-  appendGpuInfoLine(firmware, "Modo de inicialização", modeValue, bios.mode);
-  appendGpuInfoLine(firmware, "Secure Boot", gpuObservedValue(data.secure_boot_enabled, "boolean"), data.secure_boot_enabled);
-
-  const tpmSection = appendGpuSection(details, "TPM");
-  appendGpuInfoLine(tpmSection, "Presença", gpuObservedValue(tpm.present, "boolean"), tpm.present);
-  appendGpuInfoLine(tpmSection, "Pronto para uso", gpuObservedValue(tpm.ready, "boolean"), tpm.ready);
-  appendGpuInfoLine(tpmSection, "Habilitado", gpuObservedValue(tpm.enabled, "boolean"), tpm.enabled);
-  appendGpuInfoLine(tpmSection, "Ativado", gpuObservedValue(tpm.activated, "boolean"), tpm.activated);
-  appendGpuInfoLine(tpmSection, "Versão da especificação", gpuObservedValue(tpm.spec_version), tpm.spec_version);
-  appendGpuInfoLine(tpmSection, "Fabricante", gpuObservedValue(tpm.manufacturer), tpm.manufacturer);
-
-  if (Array.isArray(collection.warnings) && collection.warnings.length) {
-    const warning = document.createElement("p");
-    warning.className = "cpu-sensor-status";
-    warning.textContent = collection.warnings.join(" ");
-    details.appendChild(warning);
+  appendAvailable(firmware, "Fabricante", bios.vendor);
+  appendAvailable(firmware, "Versão", bios.version);
+  appendAvailable(firmware, "Data", bios.release_date);
+  if (bios.mode?.state === "available") {
+    const modes = { uefi: "UEFI", legacy: "Legacy / BIOS" };
+    appendAvailable(firmware, "Inicialização", { ...bios.mode, value: modes[bios.mode.value] || bios.mode.value });
   }
+  appendAvailable(firmware, "Secure Boot", data.secure_boot_enabled, "boolean");
+
+  for (const section of [board, firmware]) {
+    if (!section.querySelector(".gpu-capability-line")) section.remove();
+  }
+  summary.textContent = details.childElementCount ? "Informações identificadas" : "Nenhuma informação disponível para exibição.";
 }
 
 async function loadFirmwareInventorySnapshot() {
