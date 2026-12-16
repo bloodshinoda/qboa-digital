@@ -23,6 +23,7 @@ let currentOperationProgress = null;
 let lastProgressFlavorKey = "";
 const progressFlavorLastIndex = new Map();
 let serviceProfileState = null;
+let windowsUpdateRepairRunning = false;
 let currentServiceProfilePreview = null;
 let editedServiceProfileChanges = [];
 let windowsServices = [];
@@ -372,6 +373,10 @@ const Qboa = {
     return invoke("repair_windows_update");
   },
 
+  async cancelWindowsUpdateRepair() {
+    return invoke("cancel_windows_update_repair");
+  },
+
   async listWindowsServices() { return invoke("list_windows_services"); },
 
   async manageWindowsService(name, action, startType = null) { return invoke("manage_windows_service", { name, action, startType }); },
@@ -543,7 +548,27 @@ function renderCards() {
     updateCard.setAttribute("role", "button");
     updateCard.setAttribute("aria-label", "Windows Update: restaurar o funcionamento das atualizações");
     updateCard.innerHTML = '<h3>Windows Update</h3><p>Repara bloqueios locais conhecidos, recupera serviços essenciais e reativa tarefas de atualização.</p>';
-    const openUpdate = () => openWindowsUpdateRepair();
+    const cancelUpdate = document.createElement("button");
+    cancelUpdate.type = "button";
+    cancelUpdate.className = "windows-update-cancel";
+    cancelUpdate.textContent = "Cancelar recuperação";
+    cancelUpdate.hidden = true;
+    cancelUpdate.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      if (!windowsUpdateRepairRunning || cancelUpdate.disabled) return;
+      cancelUpdate.disabled = true;
+      cancelUpdate.textContent = "Solicitando cancelamento…";
+      appendConsole("Solicitando cancelamento seguro da recuperação do Windows Update…");
+      try {
+        await Qboa.cancelWindowsUpdateRepair();
+      } catch (error) {
+        appendConsole("Não foi possível solicitar o cancelamento: " + String(error));
+        cancelUpdate.disabled = false;
+        cancelUpdate.textContent = "Cancelar recuperação";
+      }
+    });
+    updateCard.appendChild(cancelUpdate);
+    const openUpdate = () => openWindowsUpdateRepair(cancelUpdate);
     updateCard.addEventListener("click", openUpdate);
     updateCard.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openUpdate(); }
@@ -4670,7 +4695,7 @@ async function refreshStorageDisks(preserveSelection = true) {
 }
 
 
-function openWindowsUpdateRepair() {
+function openWindowsUpdateRepair(cancelButton) {
   const confirmed = askConfirmation(
     "O QBoa vai remover somente políticas locais conhecidas por bloquear atualizações, reconfigurar os serviços essenciais e reativar as tarefas do Windows Update. Políticas impostas por domínio ou gerenciamento corporativo podem ser reaplicadas pelo próprio ambiente. Deseja continuar?",
     "Chuck, esta é a sua chance de se redimir",
@@ -4679,14 +4704,32 @@ function openWindowsUpdateRepair() {
   );
   Promise.resolve(confirmed).then(async (accepted) => {
     if (!accepted) return;
+    if (windowsUpdateRepairRunning) return;
+    windowsUpdateRepairRunning = true;
+    if (cancelButton) {
+      cancelButton.hidden = false;
+      cancelButton.disabled = false;
+      cancelButton.textContent = "Cancelar recuperação";
+    }
     try {
       appendConsole("Iniciando a recuperação do Windows Update…");
       const result = await Qboa.repairWindowsUpdate();
       appendConsole(result);
-      appendConsole("Recuperação concluída. Abra Configurações > Windows Update e procure atualizações para confirmar o funcionamento.");
+      if (result.startsWith("Recuperação cancelada.")) {
+        appendConsole("A recuperação foi interrompida e as configurações anteriores foram restauradas.");
+      } else {
+        appendConsole("Recuperação concluída. Abra Configurações > Windows Update e procure atualizações para confirmar o funcionamento.");
+      }
     } catch (error) {
       appendConsole("Falha ao recuperar o Windows Update: " + String(error));
       await askConfirmation(String(error), "Não foi possível concluir", "Concluído", "Fechar");
+    } finally {
+      windowsUpdateRepairRunning = false;
+      if (cancelButton) {
+        cancelButton.hidden = true;
+        cancelButton.disabled = false;
+        cancelButton.textContent = "Cancelar recuperação";
+      }
     }
   });
 }
@@ -5832,6 +5875,10 @@ async function registerEvents() {
     }),
     listen("qboa-storage-benchmark-progress", (event) => {
       renderStorageBenchmarkProgress(event.payload);
+    }),
+    listen("qboa-windows-update-progress", (event) => {
+      const message = event.payload?.message;
+      if (message) appendConsole(message);
     })
   ].map((registration) => registration.catch((error) => {
     console.error("Falha ao registrar eventos de diagnóstico:", error);
