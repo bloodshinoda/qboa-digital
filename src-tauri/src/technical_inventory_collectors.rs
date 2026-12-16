@@ -3764,6 +3764,8 @@ mod windows {
             unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32;
         type GetUint32 = unsafe extern "system" fn(*mut c_void, *const GUID, *mut u32) -> i32;
         type SetUint32 = unsafe extern "system" fn(*mut c_void, *const GUID, u32) -> i32;
+        type SetUint64 = unsafe extern "system" fn(*mut c_void, *const GUID, u64) -> i32;
+        type SetGuid = unsafe extern "system" fn(*mut c_void, *const GUID, *const GUID) -> i32;
         type GetGuid = unsafe extern "system" fn(*mut c_void, *const GUID, *mut GUID) -> i32;
 
         #[repr(C)]
@@ -3825,6 +3827,13 @@ mod windows {
             GUID::from_u128(0xf79eac7d_e545_4387_bdee_d647d7bde42a);
         const MF_MEDIA_TYPE_VIDEO: GUID = GUID::from_u128(0x73646976_0000_0010_8000_00aa00389b71);
         const MF_MT_SUBTYPE: GUID = GUID::from_u128(0xf7e34c9a_42e8_4714_b74b_cb29d72c35e5);
+        const MF_MT_MAJOR_TYPE: GUID = GUID::from_u128(0x48eba18e_f8c9_4687_bf11_0a74c9f96a8f);
+        const MF_MT_AVG_BITRATE: GUID = GUID::from_u128(0x20332624_fb0d_4d9e_bd0d_cbf6786c102e);
+        const MF_MT_FRAME_SIZE: GUID = GUID::from_u128(0x1652c33d_d6b2_4012_b834_72030849a37d);
+        const MF_MT_FRAME_RATE: GUID = GUID::from_u128(0xc459a2e8_3d2c_4e44_b132_fee5156c7bb0);
+        const MF_MT_INTERLACE_MODE: GUID = GUID::from_u128(0xe2724bb8_e676_4806_b4b2_a8d6efb44ccd);
+        const MF_MT_PIXEL_ASPECT_RATIO: GUID = GUID::from_u128(0xc6376a1e_8d0a_4027_be45_6d9a0ad39bb6);
+        const MF_MT_MPEG2_PROFILE: GUID = GUID::from_u128(0xad76a80b_2d5c_4e0b_b375_64e520137036);
         const MF_TRANSFORM_ASYNC: GUID = GUID::from_u128(0xf81a699a_649a_497d_8c73_29f8fed6ad7a);
         const MF_TRANSFORM_ASYNC_UNLOCK: GUID =
             GUID::from_u128(0xe5666d6b_3422_4eb6_a421_da7db1f8e207);
@@ -4090,12 +4099,80 @@ mod windows {
 
                                 // Aplica o tipo no MFT de sondagem para liberar a
                                 // enumeração dos formatos de entrada do encoder.
-                                let set_result =
+                                let mut set_result =
                                     unsafe { set_output(transform, 0, output_type, 0) };
+                                if set_result < 0 {
+                                    // Alguns MFTs de hardware retornam apenas o subtipo
+                                    // em GetOutputAvailableType e exigem os atributos
+                                    // obrigatórios do fluxo codificado antes de aceitá-lo.
+                                    let media_attributes_vtable =
+                                        unsafe { *(output_type as *mut *mut *mut c_void) };
+                                    let set_media_guid: SetGuid = unsafe {
+                                        std::mem::transmute(*media_attributes_vtable.add(24))
+                                    };
+                                    let set_media_uint32: SetUint32 = unsafe {
+                                        std::mem::transmute(*media_attributes_vtable.add(21))
+                                    };
+                                    let set_media_uint64: SetUint64 = unsafe {
+                                        std::mem::transmute(*media_attributes_vtable.add(22))
+                                    };
+                                    let frame_size = (1920u64 << 32) | 1080u64;
+                                    let frame_rate = (30u64 << 32) | 1u64;
+                                    let pixel_aspect = (1u64 << 32) | 1u64;
+                                    let profile = if codec == "h264" { 77 } else { 1 };
+                                    let attribute_results = [
+                                        unsafe {
+                                            set_media_guid(
+                                                output_type,
+                                                &MF_MT_MAJOR_TYPE,
+                                                &MF_MEDIA_TYPE_VIDEO,
+                                            )
+                                        },
+                                        unsafe {
+                                            set_media_uint32(output_type, &MF_MT_AVG_BITRATE, 8_000_000)
+                                        },
+                                        unsafe {
+                                            set_media_uint64(output_type, &MF_MT_FRAME_SIZE, frame_size)
+                                        },
+                                        unsafe {
+                                            set_media_uint64(output_type, &MF_MT_FRAME_RATE, frame_rate)
+                                        },
+                                        unsafe {
+                                            set_media_uint32(output_type, &MF_MT_INTERLACE_MODE, 2)
+                                        },
+                                        unsafe {
+                                            set_media_uint32(output_type, &MF_MT_MPEG2_PROFILE, profile)
+                                        },
+                                        unsafe {
+                                            set_media_uint64(
+                                                output_type,
+                                                &MF_MT_PIXEL_ASPECT_RATIO,
+                                                pixel_aspect,
+                                            )
+                                        },
+                                    ];
+                                    if let Some(attribute_error) =
+                                        attribute_results.iter().find(|result| **result < 0)
+                                    {
+                                        format_query_notes.push(format!(
+                                            "Configuração dos atributos do tipo de saída falhou: HRESULT 0x{:08X}.",
+                                            *attribute_error as u32
+                                        ));
+                                    } else {
+                                        set_result =
+                                            unsafe { set_output(transform, 0, output_type, 0) };
+                                        if set_result >= 0 {
+                                            format_query_notes.push(
+                                                "Tipo de saída aceito após configurar atributos de vídeo (1920x1080, 30 fps, perfil Main)."
+                                                    .into(),
+                                            );
+                                        }
+                                    }
+                                }
                                 unsafe { release_output(output_type) };
                                 if set_result < 0 {
                                     format_query_notes.push(format!(
-                                        "SetOutputType para saída {output_index} falhou: HRESULT 0x{:08X}.",
+                                        "SetOutputType para saída {output_index} falhou mesmo após configurar atributos: HRESULT 0x{:08X}.",
                                         set_result as u32
                                     ));
                                     continue;
