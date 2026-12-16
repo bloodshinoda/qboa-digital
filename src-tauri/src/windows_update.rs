@@ -104,7 +104,12 @@ pub(crate) fn repair(app: AppHandle) -> Result<String, String> {
             })?;
             let stderr = stderr_reader.join().unwrap_or_default();
             if status.code() == Some(1223) && path.exists() {
-                return Ok("Recuperação cancelada. As configurações anteriores foram restauradas.".to_string());
+                let rollback_warnings = output.contains("Aviso durante a restauração:");
+                return Ok(if rollback_warnings {
+                    format!("Recuperação cancelada. A restauração terminou com avisos:\n{}", output.trim())
+                } else {
+                    "Recuperação cancelada. As configurações anteriores foram restauradas.".to_string()
+                });
             }
             if status.success() {
                 Ok(if output.trim().is_empty() {
@@ -221,6 +226,12 @@ function Check-Cancel {
     Restore-PreviousState
     exit 1223
   }
+}
+trap {
+  $failureMessage = $_.Exception.Message
+  Restore-PreviousState
+  Write-Output "QBOA_PROGRESS|Falha na recuperação: $failureMessage. Configurações anteriores restauradas quando possível."
+  exit 1
 }
 Write-Output 'QBOA_PROGRESS|Preparação concluída. Verificando políticas locais…'
 Check-Cancel
