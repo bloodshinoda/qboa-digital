@@ -4938,13 +4938,14 @@ async function loadMemoryInventory() {
         ["Slot / banco", [module.device_locator, module.bank_label].filter(Boolean).join(" · ") || "Não informado"],
         ["Frequência configurada", module.configured_speed_mhz ? module.configured_speed_mhz + " MHz" : "Não informada pelo SMBIOS"],
         ["Velocidade nominal reportada pelo SMBIOS", module.smbios_speed_mhz ? module.smbios_speed_mhz + " MHz" : "Não informada"],
-        [profileLabel, module.xmp_expo_max_speed_mhz ? module.xmp_expo_max_speed_mhz + " MHz" : "Não exposto pela API padrão do Windows"],
-        ["Latência CAS", module.cas_latency ? "CL" + module.cas_latency : "Não exposta pela API padrão do Windows"],
+        [profileLabel, module.xmp_expo_max_speed_mhz ? module.xmp_expo_max_speed_mhz + " MHz" : null],
+        ["Latência CAS", module.cas_latency ? "CL" + module.cas_latency : null],
         ["Largura de dados", module.data_width_bits ? module.data_width_bits + " bits" : "Não informada"],
         ["Largura total", module.total_width_bits ? module.total_width_bits + " bits" : "Não informada"],
         ["Tensão configurada", module.configured_voltage_mv ? (module.configured_voltage_mv / 1000).toLocaleString("pt-BR") + " V" : "Não informada"]
       ];
       fields.forEach(([label, value]) => {
+        if (value == null) return;
         const dt = document.createElement("dt");
         dt.textContent = label;
         const dd = document.createElement("dd");
