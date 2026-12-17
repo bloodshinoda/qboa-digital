@@ -1739,7 +1739,9 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 
 
 /* Inventário local de rede: adaptadores e configuração IP, sem ações de alteração. */
-.network-inventory-panel { margin: 16px 0; }
+.network-test-panel { display: grid; gap: 15px; margin: 18px 0 8px; }
+.network-test-panel[hidden] { display: none !important; }
+.network-inventory-panel { margin: 0; }
 .network-inventory-details { display: grid; gap: 12px; }
 .network-adapter-card { min-width: 0; }
 .network-adapter-title { display: block; margin-bottom: 10px; overflow-wrap: anywhere; }
