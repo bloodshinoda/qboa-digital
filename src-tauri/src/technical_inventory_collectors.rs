@@ -110,7 +110,23 @@ mod windows {
     #[repr(C)]
     struct NetworkSockAddr {
         family: u16,
-        data: [u8; 26],
+    }
+
+    #[repr(C)]
+    struct NetworkSockAddrIn {
+        family: u16,
+        port: u16,
+        address: u32,
+        zero: [u8; 8],
+    }
+
+    #[repr(C)]
+    struct NetworkSockAddrIn6 {
+        family: u16,
+        port: u16,
+        flow_info: u32,
+        address: [u8; 16],
+        scope_id: u32,
     }
 
     #[repr(C)]
@@ -7557,18 +7573,21 @@ mod windows {
         if address.is_null() {
             return None;
         }
-        unsafe {
-            match (*address).family {
-                2 => {
-                    let bytes = (*address).data[2..6].try_into().ok()?;
-                    Some(std::net::IpAddr::V4(std::net::Ipv4Addr::from(bytes)))
-                }
-                23 => {
-                    let bytes = (*address).data[6..22].try_into().ok()?;
-                    Some(std::net::IpAddr::V6(std::net::Ipv6Addr::from(bytes)))
-                }
-                _ => None,
+        let family = unsafe { (*address).family };
+        match family {
+            2 => {
+                let sockaddr = unsafe { &*address.cast::<NetworkSockAddrIn>() };
+                Some(std::net::IpAddr::V4(std::net::Ipv4Addr::from(
+                    sockaddr.address.to_ne_bytes(),
+                )))
             }
+            23 => {
+                let sockaddr = unsafe { &*address.cast::<NetworkSockAddrIn6>() };
+                Some(std::net::IpAddr::V6(std::net::Ipv6Addr::from(
+                    sockaddr.address,
+                )))
+            }
+            _ => None,
         }
     }
 
