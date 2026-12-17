@@ -11,9 +11,10 @@ use crate::technical_inventory::{
     DisplayConnectionState, DisplayInfo, DisplayMode, FirmwareCategory, FirmwareMode,
     GpuAdapterInfo, GpuAdapterKind, GpuCategory, GraphicsApiInfo, InventoryConfidence,
     InventoryIssue, InventorySource, InventoryValueState, MachineIdentity, MemoryCategory,
-    MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo, Observed,
-    OsArchitecture, PnpDeviceState, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory,
-    TpmInfo, VideoCodecInfo,
+    IpConfiguration, MemoryFormFactor, MemoryModuleInfo, MemoryTechnology, MotherboardInfo,
+    NetworkAdapterInfo, NetworkCategory, NetworkLinkState, Observed, OsArchitecture,
+    PnpDeviceState, ProcessorInfo, Sensitive, SensitiveDataKind, SystemCategory, TpmInfo,
+    VideoCodecInfo,
 };
 use std::time::Instant;
 
