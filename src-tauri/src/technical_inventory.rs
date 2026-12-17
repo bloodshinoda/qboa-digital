@@ -1251,7 +1251,8 @@ pub struct NetworkAdapterInfo {
     pub ipv6: Vec<IpConfiguration>,
     pub gateways: Vec<IpAddr>,
     pub dns_servers: Vec<IpAddr>,
-    pub interface_metric: Observed<u32>,
+    pub ipv4_interface_metric: Observed<u32>,
+    pub ipv6_interface_metric: Observed<u32>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
