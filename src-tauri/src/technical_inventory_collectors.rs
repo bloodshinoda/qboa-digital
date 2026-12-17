@@ -3152,9 +3152,9 @@ mod windows {
             .filter(|value| *value != 0xff)
             .and_then(|value| {
                 let form_factor = smbios_memory_form_factor(value);
-                (form_factor != MemoryFormFactor::Unknown).then_some((value, form_factor))
+                (form_factor != MemoryFormFactor::Unknown).then_some(form_factor)
             })
-            .map(|(value, form_factor)| {
+            .map(|form_factor| {
                 observed(
                     form_factor,
                     "SMBIOS Type 17",
