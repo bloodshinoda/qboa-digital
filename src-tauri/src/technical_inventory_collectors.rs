@@ -7605,6 +7605,34 @@ mod windows {
         }
     }
 
+    fn network_virtual_adapter(description: Option<&str>, friendly_name: Option<&str>) -> bool {
+        let markers = [
+            "virtual",
+            "hyper-v",
+            "vmware",
+            "virtualbox",
+            "vethernet",
+            "tap-windows",
+            "wireguard",
+            "vpn",
+            "host-only",
+            "loopback",
+            "tunnel",
+        ];
+        [description, friendly_name]
+            .into_iter()
+            .flatten()
+            .map(str::to_ascii_lowercase)
+            .any(|value| markers.iter().any(|marker| value.contains(marker)))
+    }
+
+    fn network_legacy_ipv6_dns(address: &std::net::IpAddr) -> bool {
+        match address {
+            std::net::IpAddr::V6(value) => value.segments()[0] & 0xffc0 == 0xfec0,
+            std::net::IpAddr::V4(_) => false,
+        }
+    }
+
     fn network_link_state(status: u32) -> NetworkLinkState {
         match status {
             1 => NetworkLinkState::Up,
@@ -7715,13 +7743,16 @@ mod windows {
             let description = network_wide_string(adapter.description);
             let if_type = adapter.if_type;
             let kind = network_interface_kind(if_type);
-            let physical = matches!(if_type, 6 | 71 | 243 | 244);
-            let is_physical = if matches!(if_type, 6 | 71 | 243 | 244 | 24 | 131) {
-                identified(physical, "iphlpapi!GetAdaptersAddresses", "IfType", &at)
+            let virtual_adapter = network_virtual_adapter(
+                description.as_deref(),
+                name.as_deref(),
+            );
+            let is_physical = if matches!(if_type, 24 | 131) || virtual_adapter {
+                identified(false, "iphlpapi!GetAdaptersAddresses", "Description/FriendlyName", &at)
             } else {
                 unavailable(
                     &at,
-                    "O tipo de interface não permite determinar com segurança se o adaptador é físico.",
+                    "A API IP Helper não confirma a natureza física do adaptador; é necessária associação PnP.",
                 )
             };
             let status = observed(
@@ -7730,11 +7761,15 @@ mod windows {
                 "OperStatus",
                 &at,
             );
-            let link_speed = match (adapter.transmit_link_speed, adapter.receive_link_speed) {
-                (0, 0) => None,
-                (0, receive) => Some(receive),
-                (transmit, 0) => Some(transmit),
-                (transmit, receive) => Some(transmit.min(receive)),
+            let link_speed = if matches!(if_type, 24 | 131) || virtual_adapter {
+                None
+            } else {
+                match (adapter.transmit_link_speed, adapter.receive_link_speed) {
+                    (0, 0) => None,
+                    (0, receive) => Some(receive),
+                    (transmit, 0) => Some(transmit),
+                    (transmit, receive) => Some(transmit.min(receive)),
+                }
             };
             let link_speed_bps = link_speed
                 .map(|value| {
@@ -7746,7 +7781,10 @@ mod windows {
                     )
                 })
                 .unwrap_or_else(|| {
-                    unavailable(&at, "Velocidade de enlace não informada pelo Windows.")
+                    unavailable(
+                        &at,
+                        "Velocidade física não aplicável ou não informada para esta interface.",
+                    )
                 });
             let mac_address = if adapter.physical_address_length > 0 {
                 let length =
@@ -7774,17 +7812,25 @@ mod windows {
                 "Flags.DHCP_ENABLED",
                 &at,
             );
-            let metric = adapter.ipv4_metric.min(adapter.ipv6_metric);
-            let interface_metric = observed(
-                metric,
+            let ipv4_interface_metric = observed(
+                adapter.ipv4_metric,
                 "iphlpapi!GetAdaptersAddresses",
-                "Ipv4Metric/Ipv6Metric (menor valor)",
+                "Ipv4Metric",
+                &at,
+            );
+            let ipv6_interface_metric = observed(
+                adapter.ipv6_metric,
+                "iphlpapi!GetAdaptersAddresses",
+                "Ipv6Metric",
                 &at,
             );
             let ipv4 = network_ip_configurations(adapter.first_unicast_address, 2);
             let ipv6 = network_ip_configurations(adapter.first_unicast_address, 23);
             let gateways = network_address_list(adapter.first_gateway_address);
-            let dns_servers = network_address_list(adapter.first_dns_server_address);
+            let dns_servers = network_address_list(adapter.first_dns_server_address)
+                .into_iter()
+                .filter(|address| !network_legacy_ipv6_dns(address))
+                .collect();
 
             adapters.push(NetworkAdapterInfo {
                 name: name
@@ -7820,7 +7866,8 @@ mod windows {
                 ipv6,
                 gateways,
                 dns_servers,
-                interface_metric,
+                ipv4_interface_metric,
+                ipv6_interface_metric,
             });
 
             current = adapter.next;
