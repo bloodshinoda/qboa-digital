@@ -3257,7 +3257,6 @@ fn get_technical_inventory_network_snapshot() -> Result<TechnicalInventoryNetwor
     Ok(TechnicalInventoryNetworkSnapshot { network })
 }
 
-
 #[derive(Clone, Serialize)]
 struct NetworkDiagnosticsSnapshot {
     report: network_diagnostic::NetworkDiagnosticsReport,
@@ -3267,7 +3266,10 @@ struct NetworkDiagnosticsSnapshot {
 async fn run_network_diagnostics() -> Result<NetworkDiagnosticsSnapshot, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let collection = technical_inventory_collectors::collect_network_category()?;
-        let adapters = collection.data.map(|data| data.adapters).unwrap_or_default();
+        let adapters = collection
+            .data
+            .map(|data| data.adapters)
+            .unwrap_or_default();
         Ok(NetworkDiagnosticsSnapshot {
             report: network_diagnostic::run_network_diagnostics(&adapters),
         })
