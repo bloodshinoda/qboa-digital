@@ -3549,10 +3549,13 @@ function renderDefenderSnapshot(snapshot) {
   const stateLabel = assessment.protection_state === "protected"
     ? "Proteção ativa"
     : assessment.protection_state === "attention_required" ? "Proteção requer atenção" : "Estado indisponível";
-  const threatLabel = assessment.threat_state === "active_threats"
-    ? "Ameaças ativas detectadas"
-    : assessment.threat_state === "unresolved_detections" ? "Detecções pendentes" : "Nenhuma ameaça ativa reportada";
-  summary.textContent = `${stateLabel} · ${threatLabel} · ${assessment.active_threat_count ?? 0} ameaça(s) ativa(s) · ${assessment.unresolved_detection_count ?? 0} detecção(ões) não resolvida(s)`;
+  const activeThreatCount = Math.max(0, Number(assessment.active_threat_count) || 0);
+  const unresolvedDetectionCount = Math.max(0, Number(assessment.unresolved_detection_count) || 0);
+  const activeThreatText = activeThreatCount === 1 ? "ameaça ativa" : "ameaças ativas";
+  const unresolvedDetectionText = unresolvedDetectionCount === 1
+    ? "detecção não resolvida"
+    : "detecções não resolvidas";
+  summary.textContent = `${stateLabel} · ${activeThreatCount} ${activeThreatText} · ${unresolvedDetectionCount} ${unresolvedDetectionText}`;
   summary.dataset.status = assessment.attention_required ? "attention" : "ok";
 
   protection.replaceChildren();
