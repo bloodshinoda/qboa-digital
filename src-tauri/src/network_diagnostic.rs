@@ -72,6 +72,38 @@ fn ping_gateway(gateway: IpAddr) -> NetworkCheckResult {
     }
 }
 
+fn ping_linuxuniverse() -> NetworkCheckResult {
+    let started = Instant::now();
+    let output = Command::new("ping.exe")
+        .args(["-n", "1", "-w", "2000", "linuxuniverse.com.br"])
+        .creation_flags(0x08000000)
+        .output();
+
+    match output {
+        Ok(output) if output.status.success() => result(
+            "internet_linuxuniverse",
+            "Alcance externo · Linux Universe (Uberaba)",
+            "passed",
+            "linuxuniverse.com.br respondeu ao ICMP.".to_string(),
+            started,
+        ),
+        Ok(_) => result(
+            "internet_linuxuniverse",
+            "Alcance externo · Linux Universe (Uberaba)",
+            "failed",
+            "linuxuniverse.com.br não respondeu ao ICMP. O servidor ou o caminho de rede pode bloquear ping, sem que isso indique indisponibilidade do serviço.",
+            started,
+        ),
+        Err(error) => result(
+            "internet_linuxuniverse",
+            "Alcance externo · Linux Universe (Uberaba)",
+            "inconclusive",
+            format!("Não foi possível executar o teste ICMP para linuxuniverse.com.br: {error}"),
+            started,
+        ),
+    }
+}
+
 fn dns_resolution() -> NetworkCheckResult {
     let started = Instant::now();
     let (sender, receiver) = mpsc::channel();
@@ -189,6 +221,7 @@ pub fn run_network_diagnostics(adapters: &[NetworkAdapterInfo]) -> NetworkDiagno
     }
 
     checks.push(dns_resolution());
+    checks.push(ping_linuxuniverse());
     checks.push(tcp_connectivity(
         "internet_cloudflare",
         "Conectividade externa · Cloudflare",
