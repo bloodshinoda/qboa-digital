@@ -622,7 +622,7 @@ function renderCards() {
       </div>
       <div id="defender-diagnostic-content" hidden>
         <div class="defender-section"><h4>Proteção e atualizações</h4><div id="defender-protection-grid" class="defender-protection-grid"></div></div>
-        <div class="defender-section"><h4>Detecções recentes</h4><ul id="defender-detections" class="defender-detections"></ul></div>
+        <div class="defender-section"><h4>Detecções recentes</h4><ul id="defender-detections" class="defender-detections"></ul><p id="defender-history-note" class="defender-history-note"></p></div>
         <div class="defender-section"><h4>Serviços relacionados</h4><ul id="defender-services" class="defender-services"></ul></div>
         <p class="defender-note">Consulta somente de leitura. O estado de uma ação registrada pelo Defender não garante, isoladamente, que a ameaça tenha sido resolvida. O QBoa não restaura, permite, exclui ou remove arquivos.</p>
       </div>`;
@@ -3549,7 +3549,8 @@ function renderDefenderSnapshot(snapshot) {
   const protection = document.getElementById("defender-protection-grid");
   const detections = document.getElementById("defender-detections");
   const services = document.getElementById("defender-services");
-  if (!panel || !summary || !protection || !detections || !services) return;
+  const historyNote = document.getElementById("defender-history-note");
+  if (!panel || !summary || !protection || !detections || !services || !historyNote) return;
   const report = snapshot?.report;
   if (!report) {
     summary.textContent = "O Windows não retornou um relatório do Microsoft Defender.";
@@ -3559,14 +3560,23 @@ function renderDefenderSnapshot(snapshot) {
   const stateLabel = assessment.protection_state === "protected"
     ? "Proteção ativa"
     : assessment.protection_state === "attention_required" ? "Proteção requer atenção" : "Estado indisponível";
-  const activeThreatCount = Math.max(0, Number(assessment.active_threat_count) || 0);
-  const unresolvedDetectionCount = Math.max(0, Number(assessment.unresolved_detection_count) || 0);
-  const activeThreatText = activeThreatCount === 1 ? "ameaça ativa" : "ameaças ativas";
-  const unresolvedDetectionText = unresolvedDetectionCount === 1
-    ? "detecção não resolvida"
-    : "detecções não resolvidas";
-  summary.textContent = `${stateLabel} · ${activeThreatCount} ${activeThreatText} · ${unresolvedDetectionCount} ${unresolvedDetectionText}`;
-  summary.dataset.status = assessment.attention_required ? "attention" : "ok";
+  const countsAvailable = assessment.assessment_state !== "partial"
+    && assessment.active_threat_count !== null
+    && assessment.unresolved_detection_count !== null;
+  if (countsAvailable) {
+    const activeThreatCount = Math.max(0, Number(assessment.active_threat_count) || 0);
+    const unresolvedDetectionCount = Math.max(0, Number(assessment.unresolved_detection_count) || 0);
+    const activeThreatText = activeThreatCount === 1 ? "ameaça ativa" : "ameaças ativas";
+    const unresolvedDetectionText = unresolvedDetectionCount === 1
+      ? "detecção não resolvida"
+      : "detecções não resolvidas";
+    summary.textContent = `${stateLabel} · ${activeThreatCount} ${activeThreatText} · ${unresolvedDetectionCount} ${unresolvedDetectionText}`;
+  } else {
+    summary.textContent = `${stateLabel} · Avaliação incompleta: não foi possível consultar todo o histórico e os detalhes das ameaças.`;
+  }
+  summary.dataset.status = assessment.attention_required === true
+    ? "attention"
+    : assessment.attention_required === false ? "ok" : "unknown";
 
   protection.replaceChildren();
   const p = report.protection || {};
@@ -3606,7 +3616,10 @@ function renderDefenderSnapshot(snapshot) {
     const item = document.createElement("li");
     item.className = "defender-detection";
     const heading = document.createElement("strong");
-    heading.textContent = threat?.ThreatName || `Detecção ${detection.ThreatID}`;
+    const threatName = threat?.ThreatName || `Detecção ${detection.ThreatID}`;
+    heading.textContent = threat?.SeverityLabel
+      ? `${threatName} · Severidade ${threat.SeverityLabel.toLocaleLowerCase()}`
+      : threatName;
     const status = document.createElement("span");
     status.className = "defender-detection-status";
     status.textContent = detection.ThreatStatusLabel || "Estado não documentado";
@@ -3614,20 +3627,34 @@ function renderDefenderSnapshot(snapshot) {
     details.textContent = [
       `Situação: ${status.textContent}`,
       `Detectada: ${defenderDateLabel(detection.InitialDetectionTime)}`,
+      detection.DetectionSourceLabel ? `Origem: ${detection.DetectionSourceLabel}` : null,
+      detection.CurrentThreatExecutionStatusLabel ? `Execução: ${detection.CurrentThreatExecutionStatusLabel}` : null,
+      threat?.DidThreatExecute === true ? "A ameaça chegou a executar" : threat?.DidThreatExecute === false ? "Execução da ameaça não registrada" : null,
       detection.ProcessName && detection.ProcessName !== "Unknown" ? `Processo: ${detection.ProcessName}` : null,
+      detection.ThreatStatusErrorCode ? `Código de erro do status: ${detection.ThreatStatusErrorCode}` : null,
       ...(Array.isArray(detection.Resources) ? detection.Resources : [])
     ].filter(Boolean).join(" · ");
     const action = document.createElement("small");
-    action.textContent = `Ação reportada como bem-sucedida: ${detection.ActionSuccess ? "Sim" : "Não"} · ID da ação: ${detection.CleaningActionID ?? "não informado"}`;
+    const actionSuccess = detection.ActionSuccess === true
+      ? "Sim"
+      : detection.ActionSuccess === false ? "Não" : "Não informado";
+    action.textContent = `Ação reportada pelo Defender como bem-sucedida: ${actionSuccess} · ID da ação: ${detection.CleaningActionID ?? "não informado"}`;
     item.append(heading, status, details, action);
     detections.appendChild(item);
   });
   if (!detections.childElementCount) {
     const empty = document.createElement("li");
     empty.className = "defender-empty";
-    empty.textContent = "Nenhuma detecção recente foi retornada pelo Windows.";
+    empty.textContent = "Nenhuma detecção foi retornada pelo Windows.";
     detections.appendChild(empty);
   }
+  const historyTotal = assessment.history_total_count;
+  const historyReturned = assessment.history_returned_count;
+  historyNote.textContent = Number.isFinite(historyTotal)
+    ? assessment.history_truncated
+      ? `Exibindo as ${historyReturned} detecções mais recentes de um total de ${historyTotal} retornadas pelo Windows.`
+      : `Histórico retornado pelo Windows: ${historyTotal} detecção(ões).`
+    : "A quantidade total do histórico não está disponível.";
 
   services.replaceChildren();
   const serviceNames = {
