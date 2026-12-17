@@ -339,6 +339,10 @@ const Qboa = {
     return invoke("run_network_diagnostics");
   },
 
+  async getDefenderDiagnosticSnapshot() {
+    return invoke("get_defender_diagnostic_snapshot");
+  },
+
   async getTechnicalInventoryDisplaySnapshot() {
     return invoke("get_technical_inventory_display_snapshot");
   },
@@ -585,7 +589,26 @@ function renderCards() {
     updateCard.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openUpdate(); }
     });
+
     cardsEl.appendChild(updateCard);
+
+    const defenderPanel = document.createElement("section");
+    defenderPanel.id = "defender-diagnostic-panel";
+    defenderPanel.className = "defender-diagnostic-panel qboa-activity-target";
+    defenderPanel.dataset.activity = "idle";
+    defenderPanel.innerHTML = `
+      <div class="defender-panel-heading">
+        <div><h3>Microsoft Defender</h3><p id="defender-diagnostic-summary" aria-live="polite">Consulte o estado da proteção, atualizações e detecções recentes.</p></div>
+        <button class="primary-button" id="defender-diagnostic-refresh" type="button">Verificar proteção</button>
+      </div>
+      <div class="defender-section"><h4>Proteção e atualizações</h4><div id="defender-protection-grid" class="defender-protection-grid"></div></div>
+      <div class="defender-section"><h4>Detecções recentes</h4><ul id="defender-detections" class="defender-detections"></ul></div>
+      <div class="defender-section"><h4>Serviços relacionados</h4><ul id="defender-services" class="defender-services"></ul></div>
+      <p class="defender-note">Consulta somente de leitura. O estado de uma ação registrada pelo Defender não garante, isoladamente, que a ameaça tenha sido resolvida. O QBoa não restaura, permite, exclui ou remove arquivos.</p>`;
+    cardsEl.appendChild(defenderPanel);
+    document.getElementById("defender-diagnostic-refresh").addEventListener("click", () => {
+      void loadDefenderDiagnosticSnapshot();
+    });
     return;
   }
   if (activeSection === "sobre") {
@@ -3458,6 +3481,147 @@ async function runNetworkDiagnostics() {
   } finally {
     button.disabled = false;
     setDiagnosticActivity("run:network", false);
+  }
+}
+
+
+function defenderAgeLabel(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "Não registrada";
+  const age = Number(value);
+  if (age === 0) return "Hoje";
+  return age === 1 ? "Há 1 dia" : `Há ${age} dias`;
+}
+
+function defenderDateLabel(value) {
+  if (!value) return "Não informada";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Não informada" : date.toLocaleString("pt-BR");
+}
+
+function renderDefenderSnapshot(snapshot) {
+  const panel = document.getElementById("defender-diagnostic-panel");
+  const summary = document.getElementById("defender-diagnostic-summary");
+  const protection = document.getElementById("defender-protection-grid");
+  const detections = document.getElementById("defender-detections");
+  const services = document.getElementById("defender-services");
+  if (!panel || !summary || !protection || !detections || !services) return;
+  const report = snapshot?.report;
+  if (!report) {
+    summary.textContent = "O Windows não retornou um relatório do Microsoft Defender.";
+    return;
+  }
+  const assessment = report.assessment || {};
+  const stateLabel = assessment.protection_state === "protected"
+    ? "Proteção ativa"
+    : assessment.protection_state === "attention_required" ? "Proteção requer atenção" : "Estado indisponível";
+  const threatLabel = assessment.threat_state === "active_threats"
+    ? "Ameaças ativas detectadas"
+    : assessment.threat_state === "unresolved_detections" ? "Detecções pendentes" : "Nenhuma ameaça ativa reportada";
+  summary.textContent = `${stateLabel} · ${threatLabel} · ${assessment.active_threat_count ?? 0} ameaça(s) ativa(s) · ${assessment.unresolved_detection_count ?? 0} detecção(ões) não resolvida(s)`;
+  summary.dataset.status = assessment.attention_required ? "attention" : "ok";
+
+  protection.replaceChildren();
+  const p = report.protection || {};
+  const protectionFields = [
+    ["Antivírus", p.AntivirusEnabled],
+    ["Proteção em tempo real", p.RealTimeProtectionEnabled],
+    ["Proteção na nuvem", p.IoavProtectionEnabled],
+    ["Monitoramento comportamental", p.BehaviorMonitorEnabled],
+    ["Proteção contra adulteração", p.IsTamperProtected],
+    ["Serviço antimalware", p.AMServiceEnabled],
+    ["Inspeção de rede", p.NISEnabled]
+  ];
+  const addMetric = (container, label, value) => {
+    const item = document.createElement("div");
+    item.className = "defender-metric";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const result = document.createElement("strong");
+    result.textContent = value;
+    item.append(name, result);
+    container.appendChild(item);
+  };
+  protectionFields.forEach(([label, value]) => {
+    if (typeof value === "boolean") addMetric(protection, label, value ? "Ativado" : "Desativado");
+  });
+  if (p.AntivirusSignatureVersion) addMetric(protection, "Versão das definições", p.AntivirusSignatureVersion);
+  if (p.AntivirusSignatureLastUpdated) addMetric(protection, "Atualização das definições", defenderDateLabel(p.AntivirusSignatureLastUpdated));
+  if (p.AMProductVersion) addMetric(protection, "Versão do produto", p.AMProductVersion);
+  if (p.AntivirusEngineVersion) addMetric(protection, "Versão do mecanismo", p.AntivirusEngineVersion);
+  if (p.QuickScanAge !== undefined) addMetric(protection, "Última verificação rápida", defenderAgeLabel(p.QuickScanAge));
+  if (p.FullScanAge !== undefined) addMetric(protection, "Última verificação completa", defenderAgeLabel(p.FullScanAge));
+
+  detections.replaceChildren();
+  const threatById = new Map((Array.isArray(report.threats) ? report.threats : []).map((threat) => [String(threat.ThreatID), threat]));
+  (Array.isArray(report.detections) ? report.detections : []).forEach((detection) => {
+    const threat = threatById.get(String(detection.ThreatID));
+    const item = document.createElement("li");
+    item.className = "defender-detection";
+    const heading = document.createElement("strong");
+    heading.textContent = threat?.ThreatName || `Detecção ${detection.ThreatID}`;
+    const status = document.createElement("span");
+    status.className = "defender-detection-status";
+    status.textContent = detection.ThreatStatusLabel || "Estado não documentado";
+    const details = document.createElement("p");
+    details.textContent = [
+      `Situação: ${status.textContent}`,
+      `Detectada: ${defenderDateLabel(detection.InitialDetectionTime)}`,
+      detection.ProcessName && detection.ProcessName !== "Unknown" ? `Processo: ${detection.ProcessName}` : null,
+      ...(Array.isArray(detection.Resources) ? detection.Resources : [])
+    ].filter(Boolean).join(" · ");
+    const action = document.createElement("small");
+    action.textContent = `Ação reportada como bem-sucedida: ${detection.ActionSuccess ? "Sim" : "Não"} · ID da ação: ${detection.CleaningActionID ?? "não informado"}`;
+    item.append(heading, status, details, action);
+    detections.appendChild(item);
+  });
+  if (!detections.childElementCount) {
+    const empty = document.createElement("li");
+    empty.className = "defender-empty";
+    empty.textContent = "Nenhuma detecção recente foi retornada pelo Windows.";
+    detections.appendChild(empty);
+  }
+
+  services.replaceChildren();
+  const serviceNames = {
+    WinDefend: "Microsoft Defender Antivirus",
+    WdNisSvc: "Inspeção de rede",
+    SecurityHealthService: "Segurança do Windows",
+    Sense: "Microsoft Defender for Endpoint"
+  };
+  (Array.isArray(report.services) ? report.services : []).forEach((service) => {
+    const item = document.createElement("li");
+    const name = document.createElement("strong");
+    name.textContent = serviceNames[service.Name] || service.Name;
+    const state = document.createElement("span");
+    state.textContent = service.State === "Running" ? "Em execução" : service.State === "Stopped" ? "Parado" : service.State;
+    item.append(name, state);
+    services.appendChild(item);
+  });
+  if (!services.childElementCount) {
+    const empty = document.createElement("li");
+    empty.textContent = "Nenhum serviço foi retornado.";
+    services.appendChild(empty);
+  }
+}
+
+async function loadDefenderDiagnosticSnapshot() {
+  const button = document.getElementById("defender-diagnostic-refresh");
+  const summary = document.getElementById("defender-diagnostic-summary");
+  if (!button || !summary) return;
+  button.disabled = true;
+  summary.textContent = "Consultando o Microsoft Defender…";
+  setDiagnosticActivity("run:defender", true);
+  try {
+    const snapshot = await Qboa.getDefenderDiagnosticSnapshot();
+    renderDefenderSnapshot(snapshot);
+    if (snapshot?.report?.errors?.length) {
+      summary.textContent += ` · ${snapshot.report.errors.length} consulta(s) com ressalvas`;
+    }
+  } catch (error) {
+    summary.textContent = "Não foi possível consultar o Microsoft Defender: " + String(error);
+  } finally {
+    button.disabled = false;
+    setDiagnosticActivity("run:defender", false);
   }
 }
 
