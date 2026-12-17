@@ -3257,7 +3257,6 @@ fn get_technical_inventory_network_snapshot() -> Result<TechnicalInventoryNetwor
     Ok(TechnicalInventoryNetworkSnapshot { network })
 }
 
-
 #[derive(Clone, Serialize)]
 struct DefenderDiagnosticSnapshot {
     report: serde_json::Value,
