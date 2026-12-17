@@ -669,8 +669,13 @@ pub enum CpuInstructionSet {
 pub struct MemoryCategory {
     pub total_physical_bytes: Observed<u64>,
     pub available_physical_bytes: Observed<u64>,
+    /// Espaço de endereçamento virtual do processo que executou a coleta.
     pub total_virtual_bytes: Observed<u64>,
     pub available_virtual_bytes: Observed<u64>,
+    /// Limite de memória comprometida pelo sistema (RAM + paginação).
+    pub commit_limit_bytes: Observed<u64>,
+    /// Memória ainda disponível para novos compromissos do sistema.
+    pub available_commit_bytes: Observed<u64>,
     pub reported_slot_count: Observed<u32>,
     pub modules: Vec<MemoryModuleInfo>,
 }
@@ -699,6 +704,8 @@ impl MemoryCategory {
         self.available_physical_bytes.validate()?;
         self.total_virtual_bytes.validate()?;
         self.available_virtual_bytes.validate()?;
+        self.commit_limit_bytes.validate()?;
+        self.available_commit_bytes.validate()?;
         self.reported_slot_count.validate()?;
         if let (Some(total), Some(available)) = (
             self.total_physical_bytes.value,
@@ -1757,6 +1764,16 @@ mod tests {
                 InventoryConfidence::Confirmed,
             ),
             available_virtual_bytes: observed(
+                Some(12 * 1024 * 1024 * 1024),
+                InventoryValueState::Available,
+                InventoryConfidence::Confirmed,
+            ),
+            commit_limit_bytes: observed(
+                Some(24 * 1024 * 1024 * 1024),
+                InventoryValueState::Available,
+                InventoryConfidence::Confirmed,
+            ),
+            available_commit_bytes: observed(
                 Some(12 * 1024 * 1024 * 1024),
                 InventoryValueState::Available,
                 InventoryConfidence::Confirmed,
