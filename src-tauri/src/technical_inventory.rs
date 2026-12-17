@@ -720,7 +720,9 @@ impl MemoryCategory {
             self.available_virtual_bytes.value,
         ) {
             if available > total {
-                return Err("espaço de endereçamento virtual disponível não pode exceder o total".into());
+                return Err(
+                    "espaço de endereçamento virtual disponível não pode exceder o total".into(),
+                );
             }
         }
         if let (Some(limit), Some(available)) = (
