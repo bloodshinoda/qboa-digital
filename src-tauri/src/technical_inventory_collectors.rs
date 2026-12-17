@@ -7716,12 +7716,7 @@ mod windows {
             let kind = network_interface_kind(if_type);
             let physical = matches!(if_type, 6 | 71 | 243 | 244);
             let is_physical = if matches!(if_type, 6 | 71 | 243 | 244 | 24 | 131) {
-                identified(
-                    physical,
-                    "iphlpapi!GetAdaptersAddresses",
-                    "IfType",
-                    &at,
-                )
+                identified(physical, "iphlpapi!GetAdaptersAddresses", "IfType", &at)
             } else {
                 unavailable(
                     &at,
@@ -7741,11 +7736,20 @@ mod windows {
                 (transmit, receive) => Some(transmit.min(receive)),
             };
             let link_speed_bps = link_speed
-                .map(|value| observed(value, "iphlpapi!GetAdaptersAddresses", "TransmitLinkSpeed/ReceiveLinkSpeed", &at))
-                .unwrap_or_else(|| unavailable(&at, "Velocidade de enlace não informada pelo Windows."));
+                .map(|value| {
+                    observed(
+                        value,
+                        "iphlpapi!GetAdaptersAddresses",
+                        "TransmitLinkSpeed/ReceiveLinkSpeed",
+                        &at,
+                    )
+                })
+                .unwrap_or_else(|| {
+                    unavailable(&at, "Velocidade de enlace não informada pelo Windows.")
+                });
             let mac_address = if adapter.physical_address_length > 0 {
-                let length = (adapter.physical_address_length as usize)
-                    .min(adapter.physical_address.len());
+                let length =
+                    (adapter.physical_address_length as usize).min(adapter.physical_address.len());
                 let value = adapter.physical_address[..length]
                     .iter()
                     .map(|byte| format!("{byte:02X}"))
@@ -7824,8 +7828,8 @@ mod windows {
         Ok(adapters)
     }
 
-    pub(super) fn collect_network_category(
-    ) -> Result<CategoryCollection<NetworkCategory>, String> {
+    pub(super) fn collect_network_category() -> Result<CategoryCollection<NetworkCategory>, String>
+    {
         let started = Instant::now();
         let started_at = now_utc().ok_or_else(|| {
             "Não foi possível obter horário UTC para iniciar a coleta de rede.".to_string()
