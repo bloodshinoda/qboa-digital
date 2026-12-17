@@ -599,6 +599,9 @@ function renderCards() {
     defenderCard.setAttribute("role", "button");
     defenderCard.setAttribute("aria-label", "Abrir diagnóstico do Microsoft Defender");
     defenderCard.innerHTML = '<h3>Microsoft Defender</h3><p>Estado da proteção, atualizações, ameaças detectadas e serviços de segurança.</p>';
+    // A seção pode ser reconstruída ao navegar; remova qualquer popup antigo
+    // para evitar IDs duplicados e eventos ligados a uma instância obsoleta.
+    document.getElementById("defender-diagnostic-modal")?.remove();
     const defenderModal = document.createElement("div");
     defenderModal.id = "defender-diagnostic-modal";
     defenderModal.className = "defender-modal hidden";
@@ -640,7 +643,7 @@ function renderCards() {
     defenderCard.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openDefender(); }
     });
-    document.getElementById("defender-modal-close").addEventListener("click", closeDefender);
+    defenderModal.querySelector("#defender-modal-close").addEventListener("click", closeDefender);
     defenderModal.addEventListener("click", (event) => {
       if (event.target === defenderModal) closeDefender();
     });
@@ -648,7 +651,7 @@ function renderCards() {
       if (event.key === "Escape") closeDefender();
     });
     cardsEl.appendChild(defenderCard);
-    document.getElementById("defender-diagnostic-refresh").addEventListener("click", () => {
+    defenderModal.querySelector("#defender-diagnostic-refresh").addEventListener("click", () => {
       void loadDefenderDiagnosticSnapshot();
     });
     return;
