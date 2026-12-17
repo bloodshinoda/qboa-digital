@@ -3323,7 +3323,7 @@ try {
         AntivirusEngineVersion = $raw.AntivirusEngineVersion
         AMProductVersion = $raw.AMProductVersion
         QuickScanAge = $raw.QuickScanAge
-        FullScanAge = $raw.FullScanAge
+        FullScanAge = if ([uint64]$raw.FullScanAge -eq 4294967295) { $null } else { $raw.FullScanAge }
         AntivirusSignatureAge = $raw.AntivirusSignatureAge
     }
 } catch { $errors.Add("Estado da proteção: $($_.Exception.Message)") }
