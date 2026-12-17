@@ -3272,6 +3272,38 @@ $status = $null
 $detections = @()
 $threats = @()
 $services = @()
+function Convert-MpDate($value) {
+    if ($null -eq $value) { return $null }
+    try { return ([datetime]$value).ToUniversalTime().ToString('o') }
+    catch { return $null }
+}
+function Get-ThreatStatusLabel($id) {
+    switch ([int]$id) {
+        0 { 'Desconhecido' }
+        1 { 'Detectada' }
+        2 { 'Limpa' }
+        3 { 'Em quarentena' }
+        4 { 'Removida' }
+        5 { 'Permitida' }
+        6 { 'Bloqueada' }
+        102 { 'Falha ao colocar em quarentena' }
+        103 { 'Falha ao remover' }
+        104 { 'Falha ao permitir' }
+        105 { 'Abandonada' }
+        107 { 'Falha ao bloquear' }
+        default { 'Código não documentado' }
+    }
+}
+function Get-ExecutionStatusLabel($id) {
+    switch ([int]$id) {
+        0 { 'Desconhecido' }
+        1 { 'Bloqueada' }
+        2 { 'Permitida' }
+        3 { 'Em execução' }
+        4 { 'Não está em execução' }
+        default { 'Código não documentado' }
+    }
+}
 try {
     if (-not (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue)) {
         throw 'Cmdlet Get-MpComputerStatus indisponível.'
@@ -3293,6 +3325,7 @@ try {
         QuickScanAge = $raw.QuickScanAge
         FullScanAge = $raw.FullScanAge
         AntivirusSignatureAge = $raw.AntivirusSignatureAge
+        AntivirusSignatureLastUpdated = Convert-MpDate $raw.AntivirusSignatureLastUpdated
     }
 } catch { $errors.Add("Estado da proteção: $($_.Exception.Message)") }
 try {
@@ -3302,13 +3335,17 @@ try {
                 ThreatID = $_.ThreatID
                 DetectionID = $_.DetectionID
                 ThreatStatusID = $_.ThreatStatusID
+                ThreatStatusLabel = Get-ThreatStatusLabel $_.ThreatStatusID
                 ActionSuccess = $_.ActionSuccess
-                InitialDetectionTime = $_.InitialDetectionTime
-                LastThreatStatusChangeTime = $_.LastThreatStatusChangeTime
+                InitialDetectionTime = Convert-MpDate $_.InitialDetectionTime
+                LastThreatStatusChangeTime = Convert-MpDate $_.LastThreatStatusChangeTime
+                RemediationTime = Convert-MpDate $_.RemediationTime
                 Resources = @($_.Resources)
                 ProcessName = $_.ProcessName
                 CleaningActionID = $_.CleaningActionID
+                CleaningActionLabel = $null
                 CurrentThreatExecutionStatusID = $_.CurrentThreatExecutionStatusID
+                CurrentThreatExecutionStatusLabel = Get-ExecutionStatusLabel $_.CurrentThreatExecutionStatusID
             }
         })
     } else { $errors.Add('Histórico: cmdlet Get-MpThreatDetection indisponível.') }
@@ -3322,10 +3359,22 @@ try {
     $services = @(Get-CimInstance Win32_Service -Filter "Name='WinDefend' OR Name='WdNisSvc' OR Name='SecurityHealthService' OR Name='Sense'" |
         Select-Object Name, State, StartMode, ExitCode)
 } catch { $errors.Add("Serviços: $($_.Exception.Message)") }
+$activeThreatCount = @($threats | Where-Object { $_.IsActive -eq $true }).Count
+$unresolvedDetectionCount = @($detections | Where-Object { $_.ThreatStatusID -in @(1, 102, 103, 104, 105, 107) }).Count
+$protectionState = if ($null -eq $status) { 'unavailable' } elseif ($status.AntivirusEnabled -and $status.RealTimeProtectionEnabled) { 'protected' } else { 'attention_required' }
+$threatState = if ($activeThreatCount -gt 0) { 'active_threats' } elseif ($unresolvedDetectionCount -gt 0) { 'unresolved_detections' } else { 'no_active_threats_reported' }
+$assessment = [ordered]@{
+    protection_state = $protectionState
+    threat_state = $threatState
+    active_threat_count = $activeThreatCount
+    unresolved_detection_count = $unresolvedDetectionCount
+    attention_required = ($activeThreatCount -gt 0 -or $unresolvedDetectionCount -gt 0 -or $protectionState -eq 'attention_required')
+}
 $state = if ($null -eq $status) { 'unavailable' } elseif ($errors.Count -gt 0) { 'partial' } else { 'available' }
 [ordered]@{
     state = $state
     collected_at = (Get-Date).ToUniversalTime().ToString('o')
+    assessment = $assessment
     protection = $status
     detections = @($detections)
     threats = @($threats)
