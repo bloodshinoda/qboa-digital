@@ -528,6 +528,7 @@ function renderCards() {
       { id: "armazenamento", name: "Armazenamento", desc: "Espaço livre e informações disponíveis sobre os volumes." },
       { id: "monitores", name: "Monitores", desc: "Identifica as telas conectadas, mostra modo, driver e perfil de cor e oferece a massagem de pixels presos." },
       { id: "audio", name: "Áudio", desc: "Inventaria entradas e saídas, drivers e aprimoramentos APO associados a cada endpoint." },
+      { id: "rede", name: "Rede", desc: "Consulta adaptadores, estado da conexão, endereços IP, gateways, DNS e configuração DHCP." },
       { id: "teste_memoria", name: "Memória RAM", desc: "Inventaria os módulos e a frequência reportada, mostra as limitações de leitura de timings e executa o teste de integridade com perfil selecionável." },
       { id: "placa_de_video", name: "GPU", desc: "Teste de estabilidade com compute shader Direct3D 11, validação dos resultados e monitoramento térmico." },
       { id: "processador", name: "Processador", desc: "Teste de carga por 5, 15 ou 30 minutos, com gráfico de temperatura, utilização e frequência." },
@@ -949,7 +950,6 @@ async function loadCapabilityInventory(forceRefresh = false) {
     renderCapabilityInventory(capabilityInventoryCache);
     status.textContent = `Inventário concluído: ${capabilityInventoryCache.capabilities.length} capacidades avaliadas. Resultado reutilizado nesta sessão; use Atualizar para consultar novamente.`;
     void loadFirmwareInventorySnapshot();
-    void loadNetworkInventorySnapshot();
     return;
   }
 
@@ -972,7 +972,6 @@ async function loadCapabilityInventory(forceRefresh = false) {
       renderCapabilityInventory(report);
       status.textContent = `Inventário concluído: ${report.capabilities.length} capacidades avaliadas. A coleta não altera configurações.`;
       void loadFirmwareInventorySnapshot();
-      void loadNetworkInventorySnapshot();
     } catch (error) {
       status.textContent = `Não foi possível coletar o inventário: ${String(error)}`;
       system.replaceChildren();
@@ -4894,20 +4893,23 @@ function openDiagnosticModal(target = null, mode = "quick") {
   const gpuPanel = document.getElementById("gpu-test-panel");
   const displayPanel = document.getElementById("display-test-panel");
   const audioPanel = document.getElementById("audio-test-panel");
+  const networkPanel = document.getElementById("network-test-panel");
   const isMemoryTest = target === "teste_memoria";
   const isCpuTest = target === "processador";
   const isGpuTest = target === "placa_de_video";
   const isDisplayTest = target === "monitores";
   const isAudioTest = target === "audio";
+  const isNetworkTest = target === "rede";
   memoryPanel.hidden = !isMemoryTest;
   cpuPanel.hidden = !isCpuTest;
   gpuPanel.hidden = !isGpuTest;
   displayPanel.hidden = !isDisplayTest;
   audioPanel.hidden = !isAudioTest;
-  modal.querySelector(".diagnostic-modal-actions").hidden = isMemoryTest || isCpuTest || isGpuTest || isDisplayTest || isAudioTest;
-  document.getElementById("diagnostic-results").hidden = isMemoryTest || isCpuTest || isGpuTest || isDisplayTest || isAudioTest;
+  networkPanel.hidden = !isNetworkTest;
+  modal.querySelector(".diagnostic-modal-actions").hidden = isMemoryTest || isCpuTest || isGpuTest || isDisplayTest || isAudioTest || isNetworkTest;
+  document.getElementById("diagnostic-results").hidden = isMemoryTest || isCpuTest || isGpuTest || isDisplayTest || isAudioTest || isNetworkTest;
   const generalSavedReports = modal.querySelector(".diagnostic-saved-reports:not(#gpu-saved-reports)");
-  if (generalSavedReports) generalSavedReports.hidden = isMemoryTest || isGpuTest || isDisplayTest || isAudioTest;
+  if (generalSavedReports) generalSavedReports.hidden = isMemoryTest || isGpuTest || isDisplayTest || isAudioTest || isNetworkTest;
   const gpuSavedReports = document.getElementById("gpu-saved-reports");
   if (gpuSavedReports) gpuSavedReports.hidden = !isGpuTest;
 
@@ -4972,6 +4974,7 @@ function openDiagnosticModal(target = null, mode = "quick") {
     processador: ["Teste de processador", "Executa uma carga computacional controlada por 5, 15 ou 30 minutos, acompanhada de temperatura, utilização, frequência e verificações aritméticas. O resultado é salvo em um laudo local."],
     monitores: ["Monitores", "Identifica os monitores conectados e apresenta resolução, frequência, driver e perfis de cor. A massagem alterna cores rapidamente nas regiões escolhidas; pode ajudar com pixels presos, mas não recupera pixels fisicamente mortos."],
     audio: ["Áudio", "Consulta endpoints de entrada e saída, identifica dispositivos padrão e drivers e apresenta os APOs declarados pelo Windows. A coleta é somente de leitura; associação de APO não comprova processamento ativo no fluxo."],
+    rede: ["Diagnóstico de rede", "Consulta localmente os adaptadores e suas configurações IPv4/IPv6, gateways, servidores DNS, DHCP e métricas. Não testa conectividade externa nem altera configurações."],
     temperatura: ["Teste de temperaturas", "Consulta leituras de sensores compatíveis quando o Windows ou os provedores disponíveis as expõem. Sensor indisponível não significa temperatura normal."]
   };
   if (target && labels[target]) {
@@ -5011,6 +5014,10 @@ function openDiagnosticModal(target = null, mode = "quick") {
   }
   if (isAudioTest) {
     void loadAudioInventory();
+    return;
+  }
+  if (isNetworkTest) {
+    void loadNetworkInventorySnapshot();
     return;
   }
   void loadDiagnosticHistory(true);
