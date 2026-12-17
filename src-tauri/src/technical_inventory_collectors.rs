@@ -7564,7 +7564,7 @@ mod windows {
                     Some(std::net::IpAddr::V4(std::net::Ipv4Addr::from(bytes)))
                 }
                 23 => {
-                    let bytes = (*address).data[..16].try_into().ok()?;
+                    let bytes = (*address).data[6..14].iter().copied().chain([0u8; 8]).collect::<Vec<_>>();
                     Some(std::net::IpAddr::V6(std::net::Ipv6Addr::from(bytes)))
                 }
                 _ => None,
@@ -7645,8 +7645,9 @@ mod windows {
         let flags = GAA_FLAG_INCLUDE_PREFIX | GAA_FLAG_INCLUDE_GATEWAYS;
         let mut size = 15_000u32;
         let mut buffer = Vec::<usize>::new();
+        let mut collected = false;
 
-        for _ in 0..3 {
+        for _ in 0..4 {
             let words = (size as usize).div_ceil(std::mem::size_of::<usize>());
             buffer.resize(words, 0);
             let result = unsafe {
@@ -7659,6 +7660,7 @@ mod windows {
                 )
             };
             if result == 0 {
+                collected = true;
                 break;
             }
             if result == ERROR_NO_DATA {
@@ -7669,43 +7671,16 @@ mod windows {
                     "GetAdaptersAddresses falhou com código Win32 {result}."
                 ));
             }
-            if buffer.len() * std::mem::size_of::<usize>() < size as usize {
-                continue;
-            }
-            if buffer.len() * std::mem::size_of::<usize>() >= size as usize {
-                // A API pode atualizar o tamanho sem exigir outra tentativa.
-                let retry = unsafe {
-                    GetAdaptersAddresses(
-                        AF_UNSPEC,
-                        flags,
-                        ptr::null_mut(),
-                        buffer.as_mut_ptr().cast(),
-                        &mut size,
-                    )
-                };
-                if retry == 0 {
-                    break;
-                }
-                if retry == ERROR_NO_DATA {
-                    return Ok(Vec::new());
-                }
-                if retry != ERROR_BUFFER_OVERFLOW {
-                    return Err(format!(
-                        "GetAdaptersAddresses falhou com código Win32 {retry}."
-                    ));
-                }
-            }
-            if buffer.len() * std::mem::size_of::<usize>() < size as usize {
-                continue;
-            }
-            // A próxima iteração realoca usando o tamanho atualizado.
             if size as usize <= buffer.len() * std::mem::size_of::<usize>() {
-                break;
+                size = (buffer.len() * std::mem::size_of::<usize>() * 2) as u32;
             }
         }
 
-        if buffer.is_empty() {
-            return Err("GetAdaptersAddresses não retornou um buffer de adaptadores.".into());
+        if !collected {
+            return Err(
+                "GetAdaptersAddresses continuou solicitando buffers maiores após quatro tentativas."
+                    .into(),
+            );
         }
 
         let at = now_utc().ok_or_else(|| {
