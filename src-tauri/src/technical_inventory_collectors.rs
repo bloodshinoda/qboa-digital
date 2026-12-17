@@ -3150,15 +3150,24 @@ mod windows {
             .get(0x0e)
             .copied()
             .filter(|value| *value != 0xff)
-            .map(|value| {
+            .and_then(|value| {
+                let form_factor = smbios_memory_form_factor(value);
+                (form_factor != MemoryFormFactor::Unknown).then_some((value, form_factor))
+            })
+            .map(|(value, form_factor)| {
                 observed(
-                    smbios_memory_form_factor(value),
+                    form_factor,
                     "SMBIOS Type 17",
                     "FormFactor",
                     at,
                 )
             })
-            .unwrap_or_else(|| unavailable(at, "Formato do módulo não informado pelo firmware."));
+            .unwrap_or_else(|| {
+                unavailable(
+                    at,
+                    "Formato do módulo não informado ou não reconhecido pelo firmware.",
+                )
+            });
         let voltage = smbios_u16(record, 0x26)
             .filter(|value| *value > 0 && *value != 0xffff)
             .map(u32::from);
