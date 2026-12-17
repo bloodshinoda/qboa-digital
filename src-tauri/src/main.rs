@@ -3270,8 +3270,11 @@ $ErrorActionPreference = 'Stop'
 $errors = [System.Collections.Generic.List[string]]::new()
 $status = $null
 $detections = @()
+$allDetections = @()
 $threats = @()
 $services = @()
+$detectionsQuerySucceeded = $false
+$threatsQuerySucceeded = $false
 function Convert-MpDate($value) {
     if ($null -eq $value) { return $null }
     try { return ([datetime]$value).ToUniversalTime().ToString('o') }
@@ -3304,6 +3307,30 @@ function Get-ExecutionStatusLabel($id) {
         default { 'Código não documentado' }
     }
 }
+function Get-DetectionSourceLabel($id) {
+    switch ([int]$id) {
+        0 { 'Desconhecida' }
+        1 { 'Usuário' }
+        2 { 'Sistema' }
+        3 { 'Proteção em tempo real' }
+        4 { 'Inspeção de arquivos baixados' }
+        5 { 'Inspeção de rede' }
+        7 { 'Early Launch Anti-Malware' }
+        8 { 'Atestado local' }
+        9 { 'Atestado remoto' }
+        default { 'Origem não documentada' }
+    }
+}
+function Get-SeverityLabel($id) {
+    switch ([int]$id) {
+        0 { 'Desconhecida' }
+        1 { 'Baixa' }
+        2 { 'Moderada' }
+        3 { 'Alta' }
+        4 { 'Grave' }
+        default { 'Código não documentado' }
+    }
+}
 try {
     if (-not (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue)) {
         throw 'Cmdlet Get-MpComputerStatus indisponível.'
@@ -3329,18 +3356,24 @@ try {
 } catch { $errors.Add("Estado da proteção: $($_.Exception.Message)") }
 try {
     if (Get-Command Get-MpThreatDetection -ErrorAction SilentlyContinue) {
-        $detections = @(Get-MpThreatDetection | Sort-Object InitialDetectionTime -Descending | Select-Object -First 25 | ForEach-Object {
+        $allDetections = @(Get-MpThreatDetection | Sort-Object InitialDetectionTime -Descending)
+        $detectionsQuerySucceeded = $true
+        $detections = @($allDetections | Select-Object -First 25 | ForEach-Object {
             [ordered]@{
                 ThreatID = $_.ThreatID
                 DetectionID = $_.DetectionID
                 ThreatStatusID = $_.ThreatStatusID
                 ThreatStatusLabel = Get-ThreatStatusLabel $_.ThreatStatusID
+                ThreatStatusErrorCode = $_.ThreatStatusErrorCode
+                DetectionSourceTypeID = $_.DetectionSourceTypeID
+                DetectionSourceLabel = Get-DetectionSourceLabel $_.DetectionSourceTypeID
                 ActionSuccess = $_.ActionSuccess
                 InitialDetectionTime = Convert-MpDate $_.InitialDetectionTime
                 LastThreatStatusChangeTime = Convert-MpDate $_.LastThreatStatusChangeTime
                 RemediationTime = Convert-MpDate $_.RemediationTime
                 Resources = @($_.Resources)
                 ProcessName = $_.ProcessName
+                DomainUser = $_.DomainUser
                 CleaningActionID = $_.CleaningActionID
                 CleaningActionLabel = $null
                 CurrentThreatExecutionStatusID = $_.CurrentThreatExecutionStatusID
@@ -3351,23 +3384,42 @@ try {
 } catch { $errors.Add("Histórico de detecções: $($_.Exception.Message)") }
 try {
     if (Get-Command Get-MpThreat -ErrorAction SilentlyContinue) {
-        $threats = @(Get-MpThreat | Select-Object ThreatID, ThreatName, SeverityID, CategoryID, IsActive, DidThreatExecute)
+        $threats = @(Get-MpThreat | ForEach-Object {
+            [ordered]@{
+                ThreatID = $_.ThreatID
+                ThreatName = $_.ThreatName
+                SeverityID = $_.SeverityID
+                SeverityLabel = Get-SeverityLabel $_.SeverityID
+                CategoryID = $_.CategoryID
+                IsActive = $_.IsActive
+                DidThreatExecute = $_.DidThreatExecute
+            }
+        })
+        $threatsQuerySucceeded = $true
     } else { $errors.Add('Detalhes das ameaças: cmdlet Get-MpThreat indisponível.') }
 } catch { $errors.Add("Detalhes das ameaças: $($_.Exception.Message)") }
 try {
     $services = @(Get-CimInstance Win32_Service -Filter "Name='WinDefend' OR Name='WdNisSvc' OR Name='SecurityHealthService' OR Name='Sense'" |
         Select-Object Name, State, StartMode, ExitCode)
 } catch { $errors.Add("Serviços: $($_.Exception.Message)") }
-$activeThreatCount = @($threats | Where-Object { $_.IsActive -eq $true }).Count
-$unresolvedDetectionCount = @($detections | Where-Object { $_.ThreatStatusID -in @(1, 102, 103, 104, 105, 107) }).Count
+$activeThreatCount = if ($threatsQuerySucceeded) { @($threats | Where-Object { $_.IsActive -eq $true }).Count } else { $null }
+$unresolvedDetectionCount = if ($detectionsQuerySucceeded) { @($allDetections | Where-Object { $_.ThreatStatusID -in @(1, 102, 103, 104, 107) }).Count } else { $null }
+$abandonedDetectionCount = if ($detectionsQuerySucceeded) { @($allDetections | Where-Object { $_.ThreatStatusID -eq 105 }).Count } else { $null }
 $protectionState = if ($null -eq $status) { 'unavailable' } elseif ($status.AntivirusEnabled -and $status.RealTimeProtectionEnabled) { 'protected' } else { 'attention_required' }
-$threatState = if ($activeThreatCount -gt 0) { 'active_threats' } elseif ($unresolvedDetectionCount -gt 0) { 'unresolved_detections' } else { 'no_active_threats_reported' }
+$threatState = if (-not $threatsQuerySucceeded -or -not $detectionsQuerySucceeded) { 'incomplete' } elseif ($activeThreatCount -gt 0) { 'active_threats' } elseif ($unresolvedDetectionCount -gt 0) { 'unresolved_detections' } else { 'no_active_threats_reported' }
+$assessmentComplete = ($threatsQuerySucceeded -and $detectionsQuerySucceeded -and $null -ne $status)
+$attentionRequired = if (-not $assessmentComplete) { $null } else { ($activeThreatCount -gt 0 -or $unresolvedDetectionCount -gt 0 -or $protectionState -eq 'attention_required') }
 $assessment = [ordered]@{
     protection_state = $protectionState
     threat_state = $threatState
+    assessment_state = if ($assessmentComplete) { 'complete' } else { 'partial' }
     active_threat_count = $activeThreatCount
     unresolved_detection_count = $unresolvedDetectionCount
-    attention_required = ($activeThreatCount -gt 0 -or $unresolvedDetectionCount -gt 0 -or $protectionState -eq 'attention_required')
+    abandoned_detection_count = $abandonedDetectionCount
+    attention_required = $attentionRequired
+    history_total_count = if ($detectionsQuerySucceeded) { $allDetections.Count } else { $null }
+    history_returned_count = if ($detectionsQuerySucceeded) { $detections.Count } else { $null }
+    history_truncated = ($detectionsQuerySucceeded -and $allDetections.Count -gt $detections.Count)
 }
 $state = if ($null -eq $status) { 'unavailable' } elseif ($errors.Count -gt 0) { 'partial' } else { 'available' }
 [ordered]@{
