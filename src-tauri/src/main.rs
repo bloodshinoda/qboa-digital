@@ -11,6 +11,7 @@ mod diagnostics_store;
 mod gpu_diagnostic;
 mod memory_inventory;
 mod memory_test;
+mod network_diagnostic;
 mod operation_contracts;
 mod registry_executor;
 mod safety;
@@ -3256,6 +3257,25 @@ fn get_technical_inventory_network_snapshot() -> Result<TechnicalInventoryNetwor
     Ok(TechnicalInventoryNetworkSnapshot { network })
 }
 
+
+#[derive(Clone, Serialize)]
+struct NetworkDiagnosticsSnapshot {
+    report: network_diagnostic::NetworkDiagnosticsReport,
+}
+
+#[tauri::command]
+async fn run_network_diagnostics() -> Result<NetworkDiagnosticsSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let collection = technical_inventory_collectors::collect_network_category()?;
+        let adapters = collection.data.map(|data| data.adapters).unwrap_or_default();
+        Ok(NetworkDiagnosticsSnapshot {
+            report: network_diagnostic::run_network_diagnostics(&adapters),
+        })
+    })
+    .await
+    .map_err(|error| format!("Falha ao aguardar o diagnóstico de rede: {error}"))?
+}
+
 #[derive(Clone, Serialize)]
 struct TechnicalInventoryStorageSnapshot {
     storage: technical_inventory::CategoryCollection<technical_inventory::StorageCategory>,
@@ -3793,6 +3813,7 @@ fn main() {
             get_technical_inventory_audio_snapshot,
             get_technical_inventory_audio_enhancements_snapshot,
             get_technical_inventory_network_snapshot,
+            run_network_diagnostics,
             get_technical_inventory_storage_snapshot,
             get_storage_integrity_candidates,
             run_storage_integrity_check,
