@@ -1806,3 +1806,32 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
   .defender-services { grid-template-columns:1fr; }
   .defender-services li { flex-wrap:wrap; }
 }
+
+
+/* Janela própria do diagnóstico do Microsoft Defender. */
+.defender-entry-card { cursor:pointer; }
+.defender-entry-card:focus-visible { outline:2px solid #6ee7a0; outline-offset:3px; }
+.defender-modal {
+  position:fixed; inset:0; z-index:10020; display:grid; place-items:center;
+  padding:24px; background:rgba(0,0,0,.76); backdrop-filter:blur(5px);
+}
+.defender-modal.hidden { display:none !important; }
+.defender-modal-dialog {
+  display:grid; gap:14px; width:min(920px,100%); max-height:min(88vh,900px);
+  overflow:auto; padding:20px; border:1px solid rgba(255,255,255,.18);
+  border-radius:14px; background:#151b18; box-shadow:0 24px 80px rgba(0,0,0,.55);
+}
+.defender-modal-header {
+  display:flex; align-items:flex-start; justify-content:space-between; gap:16px;
+  padding-bottom:12px; border-bottom:1px solid rgba(255,255,255,.13);
+}
+.defender-modal-header > div { display:grid; gap:5px; }
+.defender-modal-header h2 { margin:0; font-size:1.2rem; }
+.defender-modal-header p { margin:0; color:rgba(255,255,255,.68); font-size:.82rem; }
+.defender-modal .defender-diagnostic-panel { grid-column:auto; margin:0; border:0; padding:0; background:transparent; }
+@media(max-width:600px) {
+  .defender-modal { padding:10px; }
+  .defender-modal-dialog { padding:14px; max-height:94vh; }
+  .defender-modal-header { align-items:stretch; flex-direction:column; }
+  .defender-modal-header button { width:100%; }
+}
