@@ -157,10 +157,7 @@ pub fn run_network_diagnostics(adapters: &[NetworkAdapterInfo]) -> NetworkDiagno
         .iter()
         .filter(|adapter| {
             adapter.status.value.as_ref().is_some_and(|status| {
-                matches!(
-                    status,
-                    crate::technical_inventory::NetworkLinkState::Up
-                )
+                matches!(status, crate::technical_inventory::NetworkLinkState::Up)
             })
         })
         .flat_map(|adapter| adapter.gateways.iter().copied())
@@ -170,10 +167,7 @@ pub fn run_network_diagnostics(adapters: &[NetworkAdapterInfo]) -> NetworkDiagno
                 .iter()
                 .filter(|adapter| {
                     adapter.status.value.as_ref().is_some_and(|status| {
-                        matches!(
-                            status,
-                            crate::technical_inventory::NetworkLinkState::Up
-                        )
+                        matches!(status, crate::technical_inventory::NetworkLinkState::Up)
                     })
                 })
                 .flat_map(|adapter| adapter.gateways.iter().copied())
