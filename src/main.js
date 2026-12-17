@@ -3422,7 +3422,7 @@ async function runNetworkDiagnostics() {
   const results = document.getElementById("network-diagnostics-results");
   if (!button || !summary || !results) return;
   button.disabled = true;
-  summary.textContent = "Testando gateway, resolução DNS e conectividade externa…";
+  summary.textContent = "Testando gateway, DNS e destinos externos…";
   results.replaceChildren();
   setDiagnosticActivity("run:network", true);
   try {
