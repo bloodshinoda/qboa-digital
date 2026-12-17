@@ -91,7 +91,7 @@ fn ping_linuxuniverse() -> NetworkCheckResult {
             "internet_linuxuniverse",
             "Alcance externo · Linux Universe (Uberaba)",
             "failed",
-            "linuxuniverse.com.br não respondeu ao ICMP. O servidor ou o caminho de rede pode bloquear ping, sem que isso indique indisponibilidade do serviço.",
+            "linuxuniverse.com.br não respondeu ao ICMP. O servidor ou o caminho de rede pode bloquear ping, sem que isso indique indisponibilidade do serviço.".to_string(),
             started,
         ),
         Err(error) => result(
