@@ -1814,6 +1814,7 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 .defender-detections,.defender-services { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
 .defender-detection { display:grid; gap:5px; min-width:0; padding:10px 11px; border:1px solid rgba(255,255,255,.11); border-radius:8px; background:rgba(0,0,0,.13); }
 .defender-detection > strong { font-size:.83rem; overflow-wrap:anywhere; }
+.defender-history-note { margin:8px 2px 0; color:rgba(255,255,255,.58); font-size:.76rem; line-height:1.45; }
 .defender-detection-status { color:#f0cf98; font-size:.73rem; font-weight:750; }
 .defender-detection p { margin:0; color:rgba(255,255,255,.72); font-size:.75rem; line-height:1.45; overflow-wrap:anywhere; }
 .defender-detection small { color:rgba(255,255,255,.53); font-size:.68rem; line-height:1.4; overflow-wrap:anywhere; }
