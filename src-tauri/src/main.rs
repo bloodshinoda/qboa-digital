@@ -3257,6 +3257,105 @@ fn get_technical_inventory_network_snapshot() -> Result<TechnicalInventoryNetwor
     Ok(TechnicalInventoryNetworkSnapshot { network })
 }
 
+
+#[derive(Clone, Serialize)]
+struct DefenderDiagnosticSnapshot {
+    report: serde_json::Value,
+}
+
+#[tauri::command]
+async fn get_defender_diagnostic_snapshot() -> Result<DefenderDiagnosticSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let script = r#"
+$ErrorActionPreference = 'Stop'
+$errors = [System.Collections.Generic.List[string]]::new()
+$status = $null
+$detections = @()
+$threats = @()
+$services = @()
+try {
+    if (-not (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue)) {
+        throw 'Cmdlet Get-MpComputerStatus indisponível.'
+    }
+    $raw = Get-MpComputerStatus
+    $status = [ordered]@{
+        AMServiceEnabled = $raw.AMServiceEnabled
+        AntivirusEnabled = $raw.AntivirusEnabled
+        AntispywareEnabled = $raw.AntispywareEnabled
+        RealTimeProtectionEnabled = $raw.RealTimeProtectionEnabled
+        BehaviorMonitorEnabled = $raw.BehaviorMonitorEnabled
+        IoavProtectionEnabled = $raw.IoavProtectionEnabled
+        NISEnabled = $raw.NISEnabled
+        IsTamperProtected = $raw.IsTamperProtected
+        AntivirusSignatureVersion = $raw.AntivirusSignatureVersion
+        AntivirusSignatureLastUpdated = $raw.AntivirusSignatureLastUpdated
+        AntivirusEngineVersion = $raw.AntivirusEngineVersion
+        AMProductVersion = $raw.AMProductVersion
+        QuickScanAge = $raw.QuickScanAge
+        FullScanAge = $raw.FullScanAge
+        AntivirusSignatureAge = $raw.AntivirusSignatureAge
+    }
+} catch { $errors.Add("Estado da proteção: $($_.Exception.Message)") }
+try {
+    if (Get-Command Get-MpThreatDetection -ErrorAction SilentlyContinue) {
+        $detections = @(Get-MpThreatDetection | Sort-Object InitialDetectionTime -Descending | Select-Object -First 25 | ForEach-Object {
+            [ordered]@{
+                ThreatID = $_.ThreatID
+                DetectionID = $_.DetectionID
+                ThreatStatusID = $_.ThreatStatusID
+                ActionSuccess = $_.ActionSuccess
+                InitialDetectionTime = $_.InitialDetectionTime
+                LastThreatStatusChangeTime = $_.LastThreatStatusChangeTime
+                Resources = @($_.Resources)
+                ProcessName = $_.ProcessName
+                CleaningActionID = $_.CleaningActionID
+                CurrentThreatExecutionStatusID = $_.CurrentThreatExecutionStatusID
+            }
+        })
+    } else { $errors.Add('Histórico: cmdlet Get-MpThreatDetection indisponível.') }
+} catch { $errors.Add("Histórico de detecções: $($_.Exception.Message)") }
+try {
+    if (Get-Command Get-MpThreat -ErrorAction SilentlyContinue) {
+        $threats = @(Get-MpThreat | Select-Object ThreatID, ThreatName, SeverityID, CategoryID, IsActive, DidThreatExecute)
+    } else { $errors.Add('Detalhes das ameaças: cmdlet Get-MpThreat indisponível.') }
+} catch { $errors.Add("Detalhes das ameaças: $($_.Exception.Message)") }
+try {
+    $services = @(Get-CimInstance Win32_Service -Filter "Name='WinDefend' OR Name='WdNisSvc' OR Name='SecurityHealthService' OR Name='Sense'" |
+        Select-Object Name, State, StartMode, ExitCode)
+} catch { $errors.Add("Serviços: $($_.Exception.Message)") }
+$state = if ($null -eq $status) { 'unavailable' } elseif ($errors.Count -gt 0) { 'partial' } else { 'available' }
+[ordered]@{
+    state = $state
+    collected_at = (Get-Date).ToUniversalTime().ToString('o')
+    protection = $status
+    detections = @($detections)
+    threats = @($threats)
+    services = @($services)
+    errors = @($errors)
+} | ConvertTo-Json -Depth 7 -Compress
+"#;
+        let mut command = Command::new("powershell");
+        command
+            .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(target_os = "windows")]
+        command.creation_flags(0x08000000);
+        let output = command.output().map_err(|error| format!("Não foi possível consultar o Microsoft Defender: {error}"))?;
+        if !output.status.success() {
+            let detail = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("A consulta do Microsoft Defender falhou: {}", detail.trim()));
+        }
+        let stdout = String::from_utf8(output.stdout)
+            .map_err(|error| format!("A resposta do Microsoft Defender não está em UTF-8: {error}"))?;
+        let report = serde_json::from_str::<serde_json::Value>(stdout.trim())
+            .map_err(|error| format!("Não foi possível interpretar a resposta do Microsoft Defender: {error}"))?;
+        Ok(DefenderDiagnosticSnapshot { report })
+    })
+    .await
+    .map_err(|error| format!("Falha ao aguardar a consulta do Microsoft Defender: {error}"))?
+}
+
 #[derive(Clone, Serialize)]
 struct NetworkDiagnosticsSnapshot {
     report: network_diagnostic::NetworkDiagnosticsReport,
@@ -3816,6 +3915,7 @@ fn main() {
             get_technical_inventory_audio_enhancements_snapshot,
             get_technical_inventory_network_snapshot,
             run_network_diagnostics,
+            get_defender_diagnostic_snapshot,
             get_technical_inventory_storage_snapshot,
             get_storage_integrity_candidates,
             run_storage_integrity_check,
