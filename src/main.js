@@ -54,6 +54,7 @@ let gpuTestSessionSnapshot = null;
 let gpuTestSamples = [];
 let gpuInventorySnapshot = null;
 let displayInventorySnapshot = null;
+let networkInventorySnapshot = null;
 let audioInventorySnapshot = null;
 let audioEnhancementsSnapshot = null;
 let audioBalanceContext = null;
@@ -71,6 +72,7 @@ function diagnosticActivityTarget(reason) {
   if (reason.startsWith("inventory:display")) return document.querySelector("#display-test-panel .display-inventory-panel");
   if (reason.startsWith("inventory:audio")) return document.querySelector("#audio-test-panel .audio-inventory-panel");
   if (reason.startsWith("inventory:memory")) return document.getElementById("memory-inventory-panel");
+  if (reason.startsWith("inventory:network")) return document.getElementById("network-inventory-panel");
   if (reason.startsWith("inventory:storage")) return null;
   if (reason.startsWith("starting:cpu") || reason.startsWith("session:cpu")) return document.querySelector("#cpu-test-panel .cpu-test-chart-panel");
   if (reason.startsWith("starting:gpu") || reason.startsWith("session:gpu")) return document.querySelector("#gpu-test-panel .cpu-test-progress");
@@ -327,6 +329,10 @@ const Qboa = {
 
   async getTechnicalInventoryFirmwareSnapshot() {
     return invoke("get_technical_inventory_firmware_snapshot");
+  },
+
+  async getTechnicalInventoryNetworkSnapshot() {
+    return invoke("get_technical_inventory_network_snapshot");
   },
 
   async getTechnicalInventoryDisplaySnapshot() {
@@ -942,6 +948,8 @@ async function loadCapabilityInventory(forceRefresh = false) {
   if (capabilityInventoryCache && !forceRefresh) {
     renderCapabilityInventory(capabilityInventoryCache);
     status.textContent = `Inventário concluído: ${capabilityInventoryCache.capabilities.length} capacidades avaliadas. Resultado reutilizado nesta sessão; use Atualizar para consultar novamente.`;
+    void loadFirmwareInventorySnapshot();
+    void loadNetworkInventorySnapshot();
     return;
   }
 
@@ -964,6 +972,7 @@ async function loadCapabilityInventory(forceRefresh = false) {
       renderCapabilityInventory(report);
       status.textContent = `Inventário concluído: ${report.capabilities.length} capacidades avaliadas. A coleta não altera configurações.`;
       void loadFirmwareInventorySnapshot();
+      void loadNetworkInventorySnapshot();
     } catch (error) {
       status.textContent = `Não foi possível coletar o inventário: ${String(error)}`;
       system.replaceChildren();
@@ -3294,6 +3303,138 @@ async function loadFirmwareInventorySnapshot() {
     note.className = "cpu-sensor-status";
     note.textContent = String(error);
     details.appendChild(note);
+  }
+}
+
+function networkObservedValue(field) {
+  if (!field || typeof field !== "object" || field.state !== "available" || field.value === null || field.value === undefined) return null;
+  return field.value;
+}
+
+function networkFormatSpeed(bitsPerSecond) {
+  const mbps = bitsPerSecond / 1_000_000;
+  if (mbps >= 1000) return (mbps / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " Gbps";
+  return mbps.toLocaleString("pt-BR", { maximumFractionDigits: 0 }) + " Mbps";
+}
+
+function renderNetworkInventorySnapshot(snapshot) {
+  const summary = document.getElementById("network-inventory-summary");
+  const details = document.getElementById("network-inventory-details");
+  if (!summary || !details) return;
+  details.replaceChildren();
+
+  const collection = snapshot?.network;
+  const adapters = Array.isArray(collection?.data?.adapters) ? collection.data.adapters : [];
+  const states = {
+    available: "Coleta concluída",
+    not_detected: "Nenhum adaptador identificado",
+    not_applicable: "Não aplicável",
+    unavailable: "Consulta indisponível",
+    error: "Falha na coleta"
+  };
+  if (!collection) {
+    summary.textContent = "A coleta de rede não retornou dados.";
+    return;
+  }
+  summary.textContent = (states[collection.state] || "Estado não informado") + " · " +
+    adapters.length + " adaptador(es) · somente leitura";
+  if (!adapters.length) {
+    const empty = document.createElement("p");
+    empty.className = "cpu-sensor-status";
+    empty.textContent = collection.issues?.map((issue) => issue.message).filter(Boolean).join(" ") ||
+      "Nenhum adaptador de rede foi enumerado.";
+    details.appendChild(empty);
+    return;
+  }
+
+  const statusLabels = { up: "Conectado", down: "Desconectado", dormant: "Em espera", not_present: "Não presente", unknown: "Desconhecido" };
+  const appendNetworkLine = (container, label, value) => {
+    if (value === null || value === undefined || value === "") return;
+    appendGpuInfoLine(container, label, String(value));
+  };
+
+  adapters.forEach((adapter) => {
+    const card = document.createElement("article");
+    card.className = "cpu-inventory-detail gpu-capability-adapter network-adapter-card";
+    const name = networkObservedValue(adapter.name) || networkObservedValue(adapter.description) || "Adaptador de rede";
+    const title = document.createElement("strong");
+    title.className = "network-adapter-title";
+    title.textContent = name;
+    card.appendChild(title);
+
+    const identity = document.createElement("div");
+    identity.className = "gpu-capability-grid";
+    const status = networkObservedValue(adapter.status);
+    const kind = networkObservedValue(adapter.interface_kind);
+    const speed = networkObservedValue(adapter.link_speed_bps);
+    const physical = networkObservedValue(adapter.is_physical);
+    const dhcp = networkObservedValue(adapter.dhcp_enabled);
+    appendNetworkLine(identity, "Descrição", networkObservedValue(adapter.description));
+    appendNetworkLine(identity, "Tipo de interface", kind);
+    appendNetworkLine(identity, "Estado", statusLabels[status] || status);
+    appendNetworkLine(identity, "Natureza", physical === null ? null : (physical ? "Físico" : "Virtual / lógico"));
+    appendNetworkLine(identity, "Velocidade do link", speed ? networkFormatSpeed(speed) : null);
+    appendNetworkLine(identity, "DHCP", dhcp === null ? null : (dhcp ? "Habilitado" : "Desabilitado"));
+    card.appendChild(identity);
+
+    const networkGrid = document.createElement("div");
+    networkGrid.className = "network-configuration-grid";
+    const addListSection = (label, values) => {
+      if (!Array.isArray(values) || !values.length) return;
+      const section = document.createElement("section");
+      section.className = "network-configuration-section";
+      const heading = document.createElement("strong");
+      heading.textContent = label;
+      const list = document.createElement("ul");
+      values.forEach((value) => {
+        const item = document.createElement("li");
+        item.textContent = value;
+        list.appendChild(item);
+      });
+      section.append(heading, list);
+      networkGrid.appendChild(section);
+    };
+    const formatAddresses = (items) => (Array.isArray(items) ? items : [])
+      .map((item) => item?.address ? item.address + "/" + item.prefix_length : null)
+      .filter(Boolean);
+    addListSection("IPv4", formatAddresses(adapter.ipv4));
+    addListSection("IPv6", formatAddresses(adapter.ipv6));
+    addListSection("Gateways", Array.isArray(adapter.gateways) ? adapter.gateways : []);
+    addListSection("Servidores DNS", Array.isArray(adapter.dns_servers) ? adapter.dns_servers : []);
+    if (networkGrid.childElementCount) card.appendChild(networkGrid);
+
+    const metrics = document.createElement("div");
+    metrics.className = "gpu-capability-grid network-metrics";
+    appendNetworkLine(metrics, "Métrica IPv4", networkObservedValue(adapter.ipv4_interface_metric));
+    appendNetworkLine(metrics, "Métrica IPv6", networkObservedValue(adapter.ipv6_interface_metric));
+    if (metrics.childElementCount) card.appendChild(metrics);
+    details.appendChild(card);
+  });
+}
+
+async function loadNetworkInventorySnapshot() {
+  const summary = document.getElementById("network-inventory-summary");
+  const details = document.getElementById("network-inventory-details");
+  const refresh = document.getElementById("network-inventory-refresh");
+  if (!summary || !details || !refresh) return;
+  refresh.disabled = true;
+  summary.textContent = "Consultando adaptadores, endereços e configuração de rede…";
+  details.replaceChildren();
+  setDiagnosticActivity("inventory:network", true);
+  try {
+    const snapshot = await Qboa.getTechnicalInventoryNetworkSnapshot();
+    networkInventorySnapshot = snapshot;
+    renderNetworkInventorySnapshot(snapshot);
+  } catch (error) {
+    networkInventorySnapshot = null;
+    summary.textContent = "Não foi possível consultar os adaptadores de rede.";
+    const failure = document.createElement("p");
+    failure.className = "cpu-sensor-status";
+    failure.textContent = String(error);
+    details.appendChild(failure);
+  } finally {
+    refresh.disabled = false;
+    setDiagnosticActivity("inventory:network", false);
   }
 }
 
@@ -6203,6 +6344,9 @@ async function registerEvents() {
   document.getElementById("copy-capability-summary").addEventListener("click", () => { void copyCapabilitySummary(); });
   document.getElementById("capability-refresh-btn").addEventListener("click", () => {
     void loadCapabilityInventory(true);
+  });
+  document.getElementById("network-inventory-refresh").addEventListener("click", () => {
+    void loadNetworkInventorySnapshot();
   });
 
   const serviceInventoryModal = document.getElementById("service-inventory-modal");
