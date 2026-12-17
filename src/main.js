@@ -593,20 +593,54 @@ function renderCards() {
 
     cardsEl.appendChild(updateCard);
 
+    const defenderCard = document.createElement("article");
+    defenderCard.className = "card defender-entry-card";
+    defenderCard.tabIndex = 0;
+    defenderCard.setAttribute("role", "button");
+    defenderCard.setAttribute("aria-label", "Abrir diagnóstico do Microsoft Defender");
+    defenderCard.innerHTML = '<h3>Microsoft Defender</h3><p>Estado da proteção, atualizações, ameaças detectadas e serviços de segurança.</p>';
+    const defenderModal = document.createElement("div");
+    defenderModal.id = "defender-diagnostic-modal";
+    defenderModal.className = "defender-modal hidden";
+    defenderModal.setAttribute("aria-hidden", "true");
+    defenderModal.innerHTML = '<section class="defender-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="defender-modal-title"><header class="defender-modal-header"><div><span class="eyebrow">QBoa Digital · diagnóstico</span><h2 id="defender-modal-title">Microsoft Defender</h2><p>Consulta detalhada do estado de proteção do Windows.</p></div><button class="secondary-button" id="defender-modal-close" type="button" aria-label="Fechar diagnóstico">Fechar</button></header></section>';
     const defenderPanel = document.createElement("section");
     defenderPanel.id = "defender-diagnostic-panel";
     defenderPanel.className = "defender-diagnostic-panel qboa-activity-target";
     defenderPanel.dataset.activity = "idle";
     defenderPanel.innerHTML = `
       <div class="defender-panel-heading">
-        <div><h3>Microsoft Defender</h3><p id="defender-diagnostic-summary" aria-live="polite">Consulte o estado da proteção, atualizações e detecções recentes.</p></div>
+        <div><h3>Resumo da proteção</h3><p id="defender-diagnostic-summary" aria-live="polite">Consulte o estado da proteção, atualizações e detecções recentes.</p></div>
         <button class="primary-button" id="defender-diagnostic-refresh" type="button">Verificar proteção</button>
       </div>
       <div class="defender-section"><h4>Proteção e atualizações</h4><div id="defender-protection-grid" class="defender-protection-grid"></div></div>
       <div class="defender-section"><h4>Detecções recentes</h4><ul id="defender-detections" class="defender-detections"></ul></div>
       <div class="defender-section"><h4>Serviços relacionados</h4><ul id="defender-services" class="defender-services"></ul></div>
       <p class="defender-note">Consulta somente de leitura. O estado de uma ação registrada pelo Defender não garante, isoladamente, que a ameaça tenha sido resolvida. O QBoa não restaura, permite, exclui ou remove arquivos.</p>`;
-    cardsEl.appendChild(defenderPanel);
+    defenderModal.querySelector(".defender-modal-dialog").appendChild(defenderPanel);
+    document.body.appendChild(defenderModal);
+    const openDefender = () => {
+      defenderModal.classList.remove("hidden");
+      defenderModal.setAttribute("aria-hidden", "false");
+      document.getElementById("defender-modal-close").focus();
+    };
+    const closeDefender = () => {
+      defenderModal.classList.add("hidden");
+      defenderModal.setAttribute("aria-hidden", "true");
+      defenderCard.focus();
+    };
+    defenderCard.addEventListener("click", openDefender);
+    defenderCard.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openDefender(); }
+    });
+    document.getElementById("defender-modal-close").addEventListener("click", closeDefender);
+    defenderModal.addEventListener("click", (event) => {
+      if (event.target === defenderModal) closeDefender();
+    });
+    defenderModal.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeDefender();
+    });
+    cardsEl.appendChild(defenderCard);
     document.getElementById("defender-diagnostic-refresh").addEventListener("click", () => {
       void loadDefenderDiagnosticSnapshot();
     });
