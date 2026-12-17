@@ -74,7 +74,7 @@ function diagnosticActivityTarget(reason) {
   if (reason.startsWith("inventory:memory")) return document.getElementById("memory-inventory-panel");
   if (reason.startsWith("inventory:network")) return document.getElementById("network-inventory-panel");
   if (reason.startsWith("inventory:storage")) return null;
-  if (reason.startsWith("run:defender")) return document.getElementById("defender-diagnostic-panel");
+  if (reason.startsWith("run:defender")) return document.getElementById("defender-collection-state");
   if (reason.startsWith("starting:cpu") || reason.startsWith("session:cpu")) return document.querySelector("#cpu-test-panel .cpu-test-chart-panel");
   if (reason.startsWith("starting:gpu") || reason.startsWith("session:gpu")) return document.querySelector("#gpu-test-panel .cpu-test-progress");
   if (reason.startsWith("starting:memory") || reason.startsWith("session:memory")) return document.querySelector("#memory-test-panel .memory-test-progress");
@@ -606,23 +606,30 @@ function renderCards() {
     defenderModal.innerHTML = '<section class="defender-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="defender-modal-title"><header class="defender-modal-header"><div><span class="eyebrow">QBoa Digital · diagnóstico</span><h2 id="defender-modal-title">Microsoft Defender</h2><p>Consulta detalhada do estado de proteção do Windows.</p></div><button class="secondary-button" id="defender-modal-close" type="button" aria-label="Fechar diagnóstico">Fechar</button></header></section>';
     const defenderPanel = document.createElement("section");
     defenderPanel.id = "defender-diagnostic-panel";
-    defenderPanel.className = "defender-diagnostic-panel qboa-activity-target";
+    defenderPanel.className = "defender-diagnostic-panel";
     defenderPanel.dataset.activity = "idle";
     defenderPanel.innerHTML = `
       <div class="defender-panel-heading">
         <div><h3>Resumo da proteção</h3><p id="defender-diagnostic-summary" aria-live="polite">Consulte o estado da proteção, atualizações e detecções recentes.</p></div>
         <button class="primary-button" id="defender-diagnostic-refresh" type="button">Verificar proteção</button>
       </div>
-      <div class="defender-section"><h4>Proteção e atualizações</h4><div id="defender-protection-grid" class="defender-protection-grid"></div></div>
-      <div class="defender-section"><h4>Detecções recentes</h4><ul id="defender-detections" class="defender-detections"></ul></div>
-      <div class="defender-section"><h4>Serviços relacionados</h4><ul id="defender-services" class="defender-services"></ul></div>
-      <p class="defender-note">Consulta somente de leitura. O estado de uma ação registrada pelo Defender não garante, isoladamente, que a ameaça tenha sido resolvida. O QBoa não restaura, permite, exclui ou remove arquivos.</p>`;
+      <div id="defender-collection-state" class="defender-collection-state qboa-activity-target" data-state="empty" aria-live="polite">
+        <strong>Informações ainda não coletadas</strong>
+        <p>Abra esta consulta para verificar o estado atual do Microsoft Defender.</p>
+      </div>
+      <div id="defender-diagnostic-content" hidden>
+        <div class="defender-section"><h4>Proteção e atualizações</h4><div id="defender-protection-grid" class="defender-protection-grid"></div></div>
+        <div class="defender-section"><h4>Detecções recentes</h4><ul id="defender-detections" class="defender-detections"></ul></div>
+        <div class="defender-section"><h4>Serviços relacionados</h4><ul id="defender-services" class="defender-services"></ul></div>
+        <p class="defender-note">Consulta somente de leitura. O estado de uma ação registrada pelo Defender não garante, isoladamente, que a ameaça tenha sido resolvida. O QBoa não restaura, permite, exclui ou remove arquivos.</p>
+      </div>`;
     defenderModal.querySelector(".defender-modal-dialog").appendChild(defenderPanel);
     document.body.appendChild(defenderModal);
     const openDefender = () => {
       defenderModal.classList.remove("hidden");
       defenderModal.setAttribute("aria-hidden", "false");
       document.getElementById("defender-modal-close").focus();
+      void loadDefenderDiagnosticSnapshot();
     };
     const closeDefender = () => {
       defenderModal.classList.add("hidden");
@@ -3645,9 +3652,16 @@ function renderDefenderSnapshot(snapshot) {
 async function loadDefenderDiagnosticSnapshot() {
   const button = document.getElementById("defender-diagnostic-refresh");
   const summary = document.getElementById("defender-diagnostic-summary");
-  if (!button || !summary) return;
+  const stateCard = document.getElementById("defender-collection-state");
+  const content = document.getElementById("defender-diagnostic-content");
+  if (!button || !summary || !stateCard || !content || button.disabled) return;
   button.disabled = true;
-  summary.textContent = "Consultando o Microsoft Defender…";
+  stateCard.hidden = false;
+  stateCard.dataset.state = "working";
+  stateCard.querySelector("strong").textContent = "Consultando o Microsoft Defender…";
+  stateCard.querySelector("p").textContent = "Coletando proteção, atualizações, detecções e serviços relacionados.";
+  content.hidden = true;
+  summary.textContent = "Consulta em andamento…";
   setDiagnosticActivity("run:defender", true);
   try {
     const snapshot = await Qboa.getDefenderDiagnosticSnapshot();
@@ -3655,8 +3669,14 @@ async function loadDefenderDiagnosticSnapshot() {
     if (snapshot?.report?.errors?.length) {
       summary.textContent += ` · ${snapshot.report.errors.length} consulta(s) com ressalvas`;
     }
+    content.hidden = false;
+    stateCard.hidden = true;
   } catch (error) {
-    summary.textContent = "Não foi possível consultar o Microsoft Defender: " + String(error);
+    summary.textContent = "Não foi possível consultar o Microsoft Defender.";
+    stateCard.dataset.state = "error";
+    stateCard.querySelector("strong").textContent = "Não foi possível coletar as informações";
+    stateCard.querySelector("p").textContent = String(error);
+    stateCard.hidden = false;
   } finally {
     button.disabled = false;
     setDiagnosticActivity("run:defender", false);
