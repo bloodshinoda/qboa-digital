@@ -335,6 +335,10 @@ const Qboa = {
     return invoke("get_technical_inventory_network_snapshot");
   },
 
+  async runNetworkDiagnostics() {
+    return invoke("run_network_diagnostics");
+  },
+
   async getTechnicalInventoryDisplaySnapshot() {
     return invoke("get_technical_inventory_display_snapshot");
   },
@@ -3411,6 +3415,52 @@ function renderNetworkInventorySnapshot(snapshot) {
   });
 }
 
+
+async function runNetworkDiagnostics() {
+  const button = document.getElementById("network-diagnostics-run");
+  const summary = document.getElementById("network-diagnostics-summary");
+  const results = document.getElementById("network-diagnostics-results");
+  if (!button || !summary || !results) return;
+  button.disabled = true;
+  summary.textContent = "Testando gateway, resolução DNS e conectividade externa…";
+  results.replaceChildren();
+  setDiagnosticActivity("run:network", true);
+  try {
+    const response = await Qboa.runNetworkDiagnostics();
+    const report = response?.report;
+    const checks = Array.isArray(report?.checks) ? report.checks : [];
+    const labels = { passed: "Aprovado", failed: "Falhou", inconclusive: "Inconclusivo" };
+    const counts = checks.reduce((acc, check) => {
+      acc[check.status] = (acc[check.status] || 0) + 1;
+      return acc;
+    }, {});
+    summary.textContent = checks.length + " verificações · " +
+      (counts.passed || 0) + " aprovadas · " + (counts.failed || 0) + " falhas · " +
+      (counts.inconclusive || 0) + " inconclusivas · " + (report.duration_ms || 0) + " ms";
+    checks.forEach((check) => {
+      const item = document.createElement("li");
+      item.className = "network-diagnostic-result";
+      item.dataset.status = check.status;
+      const heading = document.createElement("strong");
+      heading.textContent = check.title + " · " + (labels[check.status] || "Estado desconhecido");
+      const detail = document.createElement("p");
+      detail.textContent = check.detail;
+      const duration = document.createElement("small");
+      duration.textContent = check.duration_ms + " ms";
+      item.append(heading, detail, duration);
+      results.appendChild(item);
+    });
+  } catch (error) {
+    summary.textContent = "Não foi possível executar os testes de rede.";
+    const item = document.createElement("li");
+    item.textContent = String(error);
+    results.appendChild(item);
+  } finally {
+    button.disabled = false;
+    setDiagnosticActivity("run:network", false);
+  }
+}
+
 async function loadNetworkInventorySnapshot() {
   const summary = document.getElementById("network-inventory-summary");
   const details = document.getElementById("network-inventory-details");
@@ -6354,6 +6404,9 @@ async function registerEvents() {
   });
   document.getElementById("network-inventory-refresh").addEventListener("click", () => {
     void loadNetworkInventorySnapshot();
+  });
+  document.getElementById("network-diagnostics-run").addEventListener("click", () => {
+    void runNetworkDiagnostics();
   });
 
   const serviceInventoryModal = document.getElementById("service-inventory-modal");
