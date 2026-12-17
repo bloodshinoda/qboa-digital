@@ -3319,13 +3319,12 @@ try {
         NISEnabled = $raw.NISEnabled
         IsTamperProtected = $raw.IsTamperProtected
         AntivirusSignatureVersion = $raw.AntivirusSignatureVersion
-        AntivirusSignatureLastUpdated = $raw.AntivirusSignatureLastUpdated
+        AntivirusSignatureLastUpdated = Convert-MpDate $raw.AntivirusSignatureLastUpdated
         AntivirusEngineVersion = $raw.AntivirusEngineVersion
         AMProductVersion = $raw.AMProductVersion
         QuickScanAge = $raw.QuickScanAge
         FullScanAge = $raw.FullScanAge
         AntivirusSignatureAge = $raw.AntivirusSignatureAge
-        AntivirusSignatureLastUpdated = Convert-MpDate $raw.AntivirusSignatureLastUpdated
     }
 } catch { $errors.Add("Estado da proteção: $($_.Exception.Message)") }
 try {
