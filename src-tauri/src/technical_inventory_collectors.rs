@@ -107,6 +107,82 @@ mod windows {
         ) -> i32;
     }
 
+    #[repr(C)]
+    struct NetworkSockAddr {
+        family: u16,
+        data: [u8; 14],
+    }
+
+    #[repr(C)]
+    struct NetworkSocketAddress {
+        sockaddr: *mut NetworkSockAddr,
+        socklen: i32,
+    }
+
+    #[repr(C)]
+    struct NetworkUnicastAddress {
+        length: u32,
+        flags: u32,
+        next: *mut NetworkUnicastAddress,
+        address: NetworkSocketAddress,
+        prefix_origin: u32,
+        suffix_origin: u32,
+        dad_state: u32,
+        valid_lifetime: u32,
+        preferred_lifetime: u32,
+        lease_lifetime: u32,
+        on_link_prefix_length: u8,
+    }
+
+    #[repr(C)]
+    struct NetworkAddressNode {
+        length: u32,
+        flags: u32,
+        next: *mut NetworkAddressNode,
+        address: NetworkSocketAddress,
+    }
+
+    #[repr(C)]
+    struct NetworkAdapterAddresses {
+        length: u32,
+        if_index: u32,
+        next: *mut NetworkAdapterAddresses,
+        adapter_name: *mut i8,
+        first_unicast_address: *mut NetworkUnicastAddress,
+        first_anycast_address: *mut NetworkAddressNode,
+        first_multicast_address: *mut NetworkAddressNode,
+        first_dns_server_address: *mut NetworkAddressNode,
+        dns_suffix: *mut u16,
+        description: *mut u16,
+        friendly_name: *mut u16,
+        physical_address: [u8; 8],
+        physical_address_length: u32,
+        flags: u32,
+        mtu: u32,
+        if_type: u32,
+        oper_status: u32,
+        ipv6_if_index: u32,
+        zone_indices: [u32; 16],
+        first_prefix: *mut NetworkAddressNode,
+        transmit_link_speed: u64,
+        receive_link_speed: u64,
+        first_wins_server_address: *mut NetworkAddressNode,
+        first_gateway_address: *mut NetworkAddressNode,
+        ipv4_metric: u32,
+        ipv6_metric: u32,
+    }
+
+    #[link(name = "iphlpapi")]
+    unsafe extern "system" {
+        fn GetAdaptersAddresses(
+            family: u32,
+            flags: u32,
+            reserved: *mut c_void,
+            adapter_addresses: *mut NetworkAdapterAddresses,
+            size_pointer: *mut u32,
+        ) -> u32;
+    }
+
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetSystemTimeAsFileTime(time: *mut FileTime);
@@ -7459,6 +7535,329 @@ mod windows {
         Ok((collection, machine))
     }
 
+    fn network_wide_string(value: *const u16) -> Option<String> {
+        if value.is_null() {
+            return None;
+        }
+        let mut length = 0usize;
+        unsafe {
+            while *value.add(length) != 0 && length < 32_768 {
+                length += 1;
+            }
+            if length == 0 || length >= 32_768 {
+                return None;
+            }
+            let text = String::from_utf16_lossy(std::slice::from_raw_parts(value, length));
+            let text = text.trim().to_string();
+            (!text.is_empty()).then_some(text)
+        }
+    }
+
+    fn network_sockaddr_to_ip(address: *mut NetworkSockAddr) -> Option<std::net::IpAddr> {
+        if address.is_null() {
+            return None;
+        }
+        unsafe {
+            match (*address).family {
+                2 => {
+                    let bytes = (*address).data[2..6].try_into().ok()?;
+                    Some(std::net::IpAddr::V4(std::net::Ipv4Addr::from(bytes)))
+                }
+                23 => {
+                    let bytes = (*address).data[..16].try_into().ok()?;
+                    Some(std::net::IpAddr::V6(std::net::Ipv6Addr::from(bytes)))
+                }
+                _ => None,
+            }
+        }
+    }
+
+    fn network_interface_kind(if_type: u32) -> &'static str {
+        match if_type {
+            6 => "Ethernet",
+            71 => "Wi-Fi",
+            24 => "Loopback",
+            131 => "Túnel",
+            243 | 244 => "Rede móvel",
+            23 => "PPP",
+            37 => "ATM",
+            _ => "Outro",
+        }
+    }
+
+    fn network_link_state(status: u32) -> NetworkLinkState {
+        match status {
+            1 => NetworkLinkState::Up,
+            2 => NetworkLinkState::Down,
+            5 => NetworkLinkState::Dormant,
+            6 => NetworkLinkState::NotPresent,
+            _ => NetworkLinkState::Unknown,
+        }
+    }
+
+    fn network_ip_configurations(
+        mut current: *mut NetworkUnicastAddress,
+        family: u16,
+    ) -> Vec<IpConfiguration> {
+        let mut values = Vec::new();
+        while !current.is_null() {
+            let entry = unsafe { &*current };
+            if let Some(address) = network_sockaddr_to_ip(entry.address.sockaddr) {
+                let matches_family = matches!(
+                    (family, address),
+                    (2, std::net::IpAddr::V4(_)) | (23, std::net::IpAddr::V6(_))
+                );
+                if matches_family {
+                    values.push(IpConfiguration {
+                        address,
+                        prefix_length: entry.on_link_prefix_length,
+                        is_temporary: None,
+                    });
+                }
+            }
+            current = entry.next;
+        }
+        values
+    }
+
+    fn network_address_list(mut current: *mut NetworkAddressNode) -> Vec<std::net::IpAddr> {
+        let mut values = Vec::new();
+        while !current.is_null() {
+            let entry = unsafe { &*current };
+            if let Some(address) = network_sockaddr_to_ip(entry.address.sockaddr) {
+                if !values.contains(&address) {
+                    values.push(address);
+                }
+            }
+            current = entry.next;
+        }
+        values
+    }
+
+    fn collect_network_adapters() -> Result<Vec<NetworkAdapterInfo>, String> {
+        const AF_UNSPEC: u32 = 0;
+        const GAA_FLAG_INCLUDE_PREFIX: u32 = 0x0010;
+        const GAA_FLAG_INCLUDE_GATEWAYS: u32 = 0x0080;
+        const ERROR_BUFFER_OVERFLOW: u32 = 111;
+        const ERROR_NO_DATA: u32 = 232;
+        const IP_ADAPTER_DHCP_ENABLED: u32 = 0x0004;
+
+        let flags = GAA_FLAG_INCLUDE_PREFIX | GAA_FLAG_INCLUDE_GATEWAYS;
+        let mut size = 15_000u32;
+        let mut buffer = Vec::<usize>::new();
+
+        for _ in 0..3 {
+            let words = (size as usize).div_ceil(std::mem::size_of::<usize>());
+            buffer.resize(words, 0);
+            let result = unsafe {
+                GetAdaptersAddresses(
+                    AF_UNSPEC,
+                    flags,
+                    ptr::null_mut(),
+                    buffer.as_mut_ptr().cast(),
+                    &mut size,
+                )
+            };
+            if result == 0 {
+                break;
+            }
+            if result == ERROR_NO_DATA {
+                return Ok(Vec::new());
+            }
+            if result != ERROR_BUFFER_OVERFLOW {
+                return Err(format!(
+                    "GetAdaptersAddresses falhou com código Win32 {result}."
+                ));
+            }
+            if buffer.len() * std::mem::size_of::<usize>() < size as usize {
+                continue;
+            }
+            if buffer.len() * std::mem::size_of::<usize>() >= size as usize {
+                // A API pode atualizar o tamanho sem exigir outra tentativa.
+                let retry = unsafe {
+                    GetAdaptersAddresses(
+                        AF_UNSPEC,
+                        flags,
+                        ptr::null_mut(),
+                        buffer.as_mut_ptr().cast(),
+                        &mut size,
+                    )
+                };
+                if retry == 0 {
+                    break;
+                }
+                if retry == ERROR_NO_DATA {
+                    return Ok(Vec::new());
+                }
+                if retry != ERROR_BUFFER_OVERFLOW {
+                    return Err(format!(
+                        "GetAdaptersAddresses falhou com código Win32 {retry}."
+                    ));
+                }
+            }
+            if buffer.len() * std::mem::size_of::<usize>() < size as usize {
+                continue;
+            }
+            // A próxima iteração realoca usando o tamanho atualizado.
+            if size as usize <= buffer.len() * std::mem::size_of::<usize>() {
+                break;
+            }
+        }
+
+        if buffer.is_empty() {
+            return Err("GetAdaptersAddresses não retornou um buffer de adaptadores.".into());
+        }
+
+        let at = now_utc().ok_or_else(|| {
+            "Não foi possível obter horário UTC para registrar a coleta de rede.".to_string()
+        })?;
+        let mut adapters = Vec::new();
+        let mut current = buffer.as_mut_ptr().cast::<NetworkAdapterAddresses>();
+
+        while !current.is_null() {
+            let adapter = unsafe { &*current };
+            let name = network_wide_string(adapter.friendly_name);
+            let description = network_wide_string(adapter.description);
+            let if_type = adapter.if_type;
+            let kind = network_interface_kind(if_type);
+            let physical = matches!(if_type, 6 | 71 | 243 | 244);
+            let is_physical = if matches!(if_type, 6 | 71 | 243 | 244 | 24 | 131) {
+                identified(
+                    physical,
+                    "iphlpapi!GetAdaptersAddresses",
+                    "IfType",
+                    &at,
+                )
+            } else {
+                unavailable(
+                    &at,
+                    "O tipo de interface não permite determinar com segurança se o adaptador é físico.",
+                )
+            };
+            let status = observed(
+                network_link_state(adapter.oper_status),
+                "iphlpapi!GetAdaptersAddresses",
+                "OperStatus",
+                &at,
+            );
+            let link_speed = match (adapter.transmit_link_speed, adapter.receive_link_speed) {
+                (0, 0) => None,
+                (0, receive) => Some(receive),
+                (transmit, 0) => Some(transmit),
+                (transmit, receive) => Some(transmit.min(receive)),
+            };
+            let link_speed_bps = link_speed
+                .map(|value| observed(value, "iphlpapi!GetAdaptersAddresses", "TransmitLinkSpeed/ReceiveLinkSpeed", &at))
+                .unwrap_or_else(|| unavailable(&at, "Velocidade de enlace não informada pelo Windows."));
+            let mac_address = if adapter.physical_address_length > 0 {
+                let length = (adapter.physical_address_length as usize)
+                    .min(adapter.physical_address.len());
+                let value = adapter.physical_address[..length]
+                    .iter()
+                    .map(|byte| format!("{byte:02X}"))
+                    .collect::<Vec<_>>()
+                    .join("-");
+                observed(
+                    Sensitive {
+                        value,
+                        classification: SensitiveDataKind::NetworkMac,
+                    },
+                    "iphlpapi!GetAdaptersAddresses",
+                    "PhysicalAddress",
+                    &at,
+                )
+            } else {
+                unavailable(&at, "Endereço MAC não informado para esta interface.")
+            };
+            let dhcp_enabled = observed(
+                adapter.flags & IP_ADAPTER_DHCP_ENABLED != 0,
+                "iphlpapi!GetAdaptersAddresses",
+                "Flags.DHCP_ENABLED",
+                &at,
+            );
+            let metric = adapter.ipv4_metric.min(adapter.ipv6_metric);
+            let interface_metric = observed(
+                metric,
+                "iphlpapi!GetAdaptersAddresses",
+                "Ipv4Metric/Ipv6Metric (menor valor)",
+                &at,
+            );
+            let ipv4 = network_ip_configurations(adapter.first_unicast_address, 2);
+            let ipv6 = network_ip_configurations(adapter.first_unicast_address, 23);
+            let gateways = network_address_list(adapter.first_gateway_address);
+            let dns_servers = network_address_list(adapter.first_dns_server_address);
+
+            adapters.push(NetworkAdapterInfo {
+                name: name
+                    .map(|value| observed(value, "iphlpapi!GetAdaptersAddresses", "FriendlyName", &at))
+                    .unwrap_or_else(|| unavailable(&at, "Nome amigável não informado pelo Windows.")),
+                description: description
+                    .map(|value| observed(value, "iphlpapi!GetAdaptersAddresses", "Description", &at))
+                    .unwrap_or_else(|| unavailable(&at, "Descrição do adaptador não informada pelo Windows.")),
+                manufacturer: unavailable(
+                    &at,
+                    "O fabricante não é exposto pela API IP Helper; requer associação PnP independente.",
+                ),
+                interface_kind: observed(
+                    kind.to_string(),
+                    "iphlpapi!GetAdaptersAddresses",
+                    "IfType",
+                    &at,
+                ),
+                is_physical,
+                status,
+                link_speed_bps,
+                mac_address,
+                driver_provider: unavailable(
+                    &at,
+                    "O provedor do driver não é exposto pela API IP Helper.",
+                ),
+                driver_version: unavailable(
+                    &at,
+                    "A versão do driver não é exposta pela API IP Helper.",
+                ),
+                dhcp_enabled,
+                ipv4,
+                ipv6,
+                gateways,
+                dns_servers,
+                interface_metric,
+            });
+
+            current = adapter.next;
+        }
+
+        Ok(adapters)
+    }
+
+    pub(super) fn collect_network_category(
+    ) -> Result<CategoryCollection<NetworkCategory>, String> {
+        let started = Instant::now();
+        let started_at = now_utc().ok_or_else(|| {
+            "Não foi possível obter horário UTC para iniciar a coleta de rede.".to_string()
+        })?;
+        let adapters = collect_network_adapters()?;
+        let finished_at = now_utc().ok_or_else(|| {
+            "Não foi possível obter horário UTC para finalizar a coleta de rede.".to_string()
+        })?;
+        let state = if adapters.is_empty() {
+            InventoryValueState::NotDetected
+        } else {
+            InventoryValueState::Available
+        };
+        let collection = CategoryCollection {
+            state,
+            started_at,
+            finished_at,
+            duration_ms: started.elapsed().as_millis() as u64,
+            data: (!adapters.is_empty()).then_some(NetworkCategory { adapters }),
+            issues: Vec::new(),
+            warnings: Vec::new(),
+        };
+        collection.validate()?;
+        Ok(collection)
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -8180,6 +8579,16 @@ pub(crate) fn collect_gpu_category() -> Result<CategoryCollection<GpuCategory>, 
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn collect_gpu_category() -> Result<CategoryCollection<GpuCategory>, String> {
     Err("O Inventário Técnico está disponível somente no Windows.".into())
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn collect_network_category() -> Result<CategoryCollection<NetworkCategory>, String> {
+    windows::collect_network_category()
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn collect_network_category() -> Result<CategoryCollection<NetworkCategory>, String> {
+    Err("A coleta de rede está disponível somente no Windows.".into())
 }
 
 #[cfg(not(target_os = "windows"))]
