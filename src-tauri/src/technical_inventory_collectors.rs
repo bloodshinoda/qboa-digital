@@ -7743,12 +7743,14 @@ mod windows {
             let description = network_wide_string(adapter.description);
             let if_type = adapter.if_type;
             let kind = network_interface_kind(if_type);
-            let virtual_adapter = network_virtual_adapter(
-                description.as_deref(),
-                name.as_deref(),
-            );
+            let virtual_adapter = network_virtual_adapter(description.as_deref(), name.as_deref());
             let is_physical = if matches!(if_type, 24 | 131) || virtual_adapter {
-                identified(false, "iphlpapi!GetAdaptersAddresses", "Description/FriendlyName", &at)
+                identified(
+                    false,
+                    "iphlpapi!GetAdaptersAddresses",
+                    "Description/FriendlyName",
+                    &at,
+                )
             } else {
                 unavailable(
                     &at,
