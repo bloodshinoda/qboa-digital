@@ -3246,6 +3246,17 @@ fn get_technical_inventory_audio_enhancements_snapshot(
 }
 
 #[derive(Clone, Serialize)]
+struct TechnicalInventoryNetworkSnapshot {
+    network: technical_inventory::CategoryCollection<technical_inventory::NetworkCategory>,
+}
+
+#[tauri::command]
+fn get_technical_inventory_network_snapshot() -> Result<TechnicalInventoryNetworkSnapshot, String> {
+    let network = technical_inventory_collectors::collect_network_category()?;
+    Ok(TechnicalInventoryNetworkSnapshot { network })
+}
+
+#[derive(Clone, Serialize)]
 struct TechnicalInventoryStorageSnapshot {
     storage: technical_inventory::CategoryCollection<technical_inventory::StorageCategory>,
 }
@@ -3781,6 +3792,7 @@ fn main() {
             get_technical_inventory_display_snapshot,
             get_technical_inventory_audio_snapshot,
             get_technical_inventory_audio_enhancements_snapshot,
+            get_technical_inventory_network_snapshot,
             get_technical_inventory_storage_snapshot,
             get_storage_integrity_candidates,
             run_storage_integrity_check,
