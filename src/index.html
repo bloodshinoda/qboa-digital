@@ -379,7 +379,15 @@
         <button class="secondary-button" id="network-inventory-refresh" type="button">Atualizar</button>
       </div>
       <div id="network-inventory-details" class="network-inventory-details"></div>
-      <p class="network-inventory-note">Leitura local das configurações do Windows. Não testa a conexão com a internet e não altera endereços, DNS ou outras configurações. Endereços MAC não são exibidos.</p>
+      <p class="network-inventory-note">Leitura local das configurações do Windows. Não altera endereços, DNS ou outras configurações. Endereços MAC não são exibidos.</p>
+    </section>
+    <section class="cpu-inventory-panel network-diagnostics-panel qboa-activity-target" data-activity="idle" aria-label="Testes ativos de conectividade">
+      <div class="cpu-inventory-heading">
+        <div><h3>Testes de conectividade</h3><p id="network-diagnostics-summary" aria-live="polite">Execute os testes quando quiser verificar a conexão.</p></div>
+        <button class="primary-button" id="network-diagnostics-run" type="button">Testar conexão</button>
+      </div>
+      <ul id="network-diagnostics-results" class="network-diagnostics-results"></ul>
+      <p class="network-inventory-note">Testes sob demanda: ICMP ao gateway, resolução de example.com pelo resolvedor do Windows e conexões TCP HTTPS a dois destinos externos. Um destino pode bloquear testes sem que toda a internet esteja indisponível. Nenhuma configuração é modificada.</p>
     </section>
       </section>
 
