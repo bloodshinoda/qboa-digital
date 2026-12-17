@@ -1736,3 +1736,19 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
   .audio-balance-actions { flex-direction:column; }
   .audio-balance-actions button { width:100%; }
 }
+
+
+/* Inventário local de rede: adaptadores e configuração IP, sem ações de alteração. */
+.network-inventory-panel { margin: 16px 0; }
+.network-inventory-details { display: grid; gap: 12px; }
+.network-adapter-card { min-width: 0; }
+.network-adapter-title { display: block; margin-bottom: 10px; overflow-wrap: anywhere; }
+.network-configuration-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.network-configuration-section { min-width: 0; padding: 10px 12px; border: 1px solid rgba(255,255,255,.12); border-radius: 8px; background: rgba(0,0,0,.12); }
+.network-configuration-section > strong { display: block; margin-bottom: 6px; font-size: .82rem; }
+.network-configuration-section ul { display: grid; gap: 4px; margin: 0; padding-left: 18px; font-size: .82rem; line-height: 1.4; overflow-wrap: anywhere; }
+.network-metrics { margin-top: 10px; }
+.network-inventory-note { margin: 10px 0 0; color: rgba(255,255,255,.7); font-size: .8rem; line-height: 1.45; }
+@media (max-width: 640px) {
+  .network-configuration-grid { grid-template-columns: minmax(0, 1fr); }
+}
