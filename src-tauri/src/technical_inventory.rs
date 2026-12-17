@@ -720,7 +720,15 @@ impl MemoryCategory {
             self.available_virtual_bytes.value,
         ) {
             if available > total {
-                return Err("memória virtual disponível não pode exceder o total".into());
+                return Err("espaço de endereçamento virtual disponível não pode exceder o total".into());
+            }
+        }
+        if let (Some(limit), Some(available)) = (
+            self.commit_limit_bytes.value,
+            self.available_commit_bytes.value,
+        ) {
+            if available > limit {
+                return Err("memória disponível para commit não pode exceder o limite".into());
             }
         }
         for (index, module) in self.modules.iter().enumerate() {
