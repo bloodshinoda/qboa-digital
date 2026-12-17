@@ -110,7 +110,7 @@ mod windows {
     #[repr(C)]
     struct NetworkSockAddr {
         family: u16,
-        data: [u8; 14],
+        data: [u8; 26],
     }
 
     #[repr(C)]
@@ -7564,7 +7564,7 @@ mod windows {
                     Some(std::net::IpAddr::V4(std::net::Ipv4Addr::from(bytes)))
                 }
                 23 => {
-                    let bytes = (*address).data[6..14].iter().copied().chain([0u8; 8]).collect::<Vec<_>>();
+                    let bytes = (*address).data[6..22].try_into().ok()?;
                     Some(std::net::IpAddr::V6(std::net::Ipv6Addr::from(bytes)))
                 }
                 _ => None,
