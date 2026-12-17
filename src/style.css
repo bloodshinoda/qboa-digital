@@ -1824,6 +1824,25 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 .defender-empty { padding:12px; color:rgba(255,255,255,.68); font-size:.8rem; }
 .defender-note { margin:0; color:rgba(255,255,255,.52); font-size:.72rem; line-height:1.45; }
 .defender-diagnostic-panel[data-activity="working"] { border-color:rgba(110,231,160,.28); }
+.defender-collection-state {
+  display:grid; align-content:center; justify-items:center; gap:8px; min-height:150px;
+  padding:24px; border:1px dashed rgba(255,255,255,.20); border-radius:10px;
+  background:rgba(0,0,0,.16); text-align:center;
+}
+.defender-collection-state[hidden] { display:none !important; }
+.defender-collection-state strong { font-size:.95rem; }
+.defender-collection-state p {
+  max-width:560px; margin:0; color:rgba(255,255,255,.68);
+  font-size:.82rem; line-height:1.5; overflow-wrap:anywhere;
+}
+.defender-collection-state[data-state="working"] {
+  border-style:solid; border-color:rgba(110,231,160,.24);
+}
+.defender-collection-state[data-state="error"] {
+  border-style:solid; border-color:rgba(255,190,90,.38);
+}
+#defender-diagnostic-content { display:grid; gap:14px; }
+#defender-diagnostic-content[hidden] { display:none !important; }
 @media(max-width:760px) {
   .defender-protection-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
