@@ -1,6 +1,7 @@
 use crate::technical_inventory::NetworkAdapterInfo;
 use serde::Serialize;
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::sync::mpsc;
 use std::thread;
