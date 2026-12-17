@@ -1764,3 +1764,4 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 .network-diagnostic-result[data-status="passed"] { border-left: 3px solid #38a169; }
 .network-diagnostic-result[data-status="failed"] { border-left: 3px solid #d97757; }
 .network-diagnostic-result[data-status="inconclusive"] { border-left: 3px solid #b7791f; }
+
