@@ -3303,8 +3303,10 @@ mod windows {
         let data = MemoryCategory {
             total_physical_bytes: physical(status.total_phys, "ullTotalPhys"),
             available_physical_bytes: physical(status.avail_phys, "ullAvailPhys"),
-            total_virtual_bytes: physical(status.total_page_file, "ullTotalPageFile"),
-            available_virtual_bytes: physical(status.avail_page_file, "ullAvailPageFile"),
+            total_virtual_bytes: physical(status.total_virtual, "ullTotalVirtual"),
+            available_virtual_bytes: physical(status.avail_virtual, "ullAvailVirtual"),
+            commit_limit_bytes: physical(status.total_page_file, "ullTotalPageFile"),
+            available_commit_bytes: physical(status.avail_page_file, "ullAvailPageFile"),
             reported_slot_count,
             modules,
         };
