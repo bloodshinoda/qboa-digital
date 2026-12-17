@@ -3154,14 +3154,7 @@ mod windows {
                 let form_factor = smbios_memory_form_factor(value);
                 (form_factor != MemoryFormFactor::Unknown).then_some(form_factor)
             })
-            .map(|form_factor| {
-                observed(
-                    form_factor,
-                    "SMBIOS Type 17",
-                    "FormFactor",
-                    at,
-                )
-            })
+            .map(|form_factor| observed(form_factor, "SMBIOS Type 17", "FormFactor", at))
             .unwrap_or_else(|| {
                 unavailable(
                     at,
