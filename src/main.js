@@ -3617,6 +3617,8 @@ function openFirewallFolderManager() {
       });
       if (typeof selectedPath === "string" && selectedPath.trim()) {
         pathInput.value = selectedPath;
+        previewReady = false;
+        applyButton.disabled = true;
         pathInput.focus();
       }
     } catch (error) {
