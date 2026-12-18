@@ -3644,11 +3644,11 @@ foreach($exe in $items) {{
         if($rule.Group -ne $group) {{ throw 'Já existe uma regra com o identificador reservado, mas ela não pertence ao QBoa.' }}
         $filter=Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction Stop
         if(-not [string]::Equals([string]$filter.Program,$fullPath,[StringComparison]::OrdinalIgnoreCase)) {{ throw 'A regra existente aponta para outro executável; nenhuma alteração foi feita nela.' }}
-        $existingCount++
+        $existingCount = $existingCount + 1
       }} else {{
         $displayName='QBoa · Bloquear ' + [System.IO.Path]::GetFileName($fullPath)
         New-NetFirewallRule -Name $name -DisplayName $displayName -Group $group -Direction $ruleDirection -Program $fullPath -Action Block -Enabled True -Profile Any -ErrorAction Stop | Out-Null
-        $created++
+        $created = $created + 1
       }}
     }} catch {{
       $failures.Add(([string]$exe + ' [' + [string]$ruleDirection + ']: ' + $_.Exception.Message))
