@@ -3639,6 +3639,8 @@ function openFirewallFolderManager() {
       return;
     }
     scanButton.disabled = true;
+    previewReady = false;
+    applyButton.disabled = true;
     results.hidden = true;
     list.replaceChildren();
     state.hidden = false;
@@ -3677,6 +3679,9 @@ function openFirewallFolderManager() {
     if (!previewReady || !folderPath || applyButton.disabled) return;
     applyButton.disabled = true;
     scanButton.disabled = true;
+    browseButton.disabled = true;
+    pathInput.disabled = true;
+    directionSelect.disabled = true;
     state.hidden = false;
     state.dataset.state = "working";
     state.querySelector("strong").textContent = "Criando regras do Firewall…";
@@ -3700,7 +3705,10 @@ function openFirewallFolderManager() {
       state.querySelector("p").textContent = String(error);
     } finally {
       scanButton.disabled = false;
-      applyButton.disabled = false;
+      browseButton.disabled = false;
+      pathInput.disabled = false;
+      directionSelect.disabled = false;
+      applyButton.disabled = !previewReady;
       setDiagnosticActivity("run:firewall", false);
     }
   });
