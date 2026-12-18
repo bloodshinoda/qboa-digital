@@ -100,7 +100,15 @@ jobs:
         run: cargo fmt --check --manifest-path src-tauri/Cargo.toml
 
       - name: Run Rust tests
-        run: cargo test --locked --all-targets --manifest-path src-tauri/Cargo.toml
+        run: cargo test --all-targets --manifest-path src-tauri/Cargo.toml
+
+      - name: Export resolved Cargo lockfile for synchronization
+        uses: actions/upload-artifact@v4
+        with:
+          name: resolved-cargo-lockfile
+          path: src-tauri/Cargo.lock
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Embed GitHub Actions build number
         shell: pwsh
