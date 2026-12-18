@@ -75,6 +75,7 @@ function diagnosticActivityTarget(reason) {
   if (reason.startsWith("inventory:network")) return document.getElementById("network-inventory-panel");
   if (reason.startsWith("inventory:storage")) return null;
   if (reason.startsWith("run:defender")) return document.getElementById("defender-collection-state");
+  if (reason.startsWith("run:firewall")) return document.getElementById("firewall-preview-state");
   if (reason.startsWith("starting:cpu") || reason.startsWith("session:cpu")) return document.querySelector("#cpu-test-panel .cpu-test-chart-panel");
   if (reason.startsWith("starting:gpu") || reason.startsWith("session:gpu")) return document.querySelector("#gpu-test-panel .cpu-test-progress");
   if (reason.startsWith("starting:memory") || reason.startsWith("session:memory")) return document.querySelector("#memory-test-panel .memory-test-progress");
@@ -342,6 +343,10 @@ const Qboa = {
 
   async getDefenderDiagnosticSnapshot() {
     return invoke("get_defender_diagnostic_snapshot");
+  },
+
+  async previewFirewallFolder(folderPath) {
+    return invoke("preview_firewall_folder", { folderPath });
   },
 
   async getTechnicalInventoryDisplaySnapshot() {
@@ -651,6 +656,19 @@ function renderCards() {
       if (event.key === "Escape") closeDefender();
     });
     cardsEl.appendChild(defenderCard);
+
+    const firewallCard = document.createElement("article");
+    firewallCard.className = "card firewall-entry-card";
+    firewallCard.tabIndex = 0;
+    firewallCard.setAttribute("role", "button");
+    firewallCard.setAttribute("aria-label", "Abrir gerenciamento do Firewall do Windows");
+    firewallCard.innerHTML = '<h3>Firewall do Windows</h3><p>Identifica executáveis em uma pasta e prepara regras de bloqueio por aplicativo.</p>';
+    firewallCard.addEventListener("click", openFirewallFolderManager);
+    firewallCard.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openFirewallFolderManager(); }
+    });
+    cardsEl.appendChild(firewallCard);
+
     defenderModal.querySelector("#defender-diagnostic-refresh").addEventListener("click", () => {
       void loadDefenderDiagnosticSnapshot();
     });
@@ -3529,6 +3547,92 @@ async function runNetworkDiagnostics() {
   }
 }
 
+
+function openFirewallFolderManager() {
+  document.getElementById("firewall-folder-modal")?.remove();
+  const modal = document.createElement("div");
+  modal.id = "firewall-folder-modal";
+  modal.className = "defender-modal firewall-folder-modal";
+  modal.setAttribute("aria-hidden", "false");
+  modal.innerHTML = `
+    <section class="defender-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="firewall-folder-title">
+      <header class="defender-modal-header">
+        <div><span class="eyebrow">QBoa Digital · proteção de rede</span><h2 id="firewall-folder-title">Firewall do Windows</h2><p>Pré-visualize os executáveis antes de criar regras de bloqueio.</p></div>
+        <button class="secondary-button" id="firewall-folder-close" type="button">Fechar</button>
+      </header>
+      <section class="defender-diagnostic-panel firewall-folder-panel">
+        <div class="firewall-folder-fields">
+          <label for="firewall-folder-path">Pasta a analisar</label>
+          <input id="firewall-folder-path" type="text" autocomplete="off" spellcheck="false" placeholder="Ex.: C:\\Program Files\\Aplicativo" />
+          <label for="firewall-folder-direction">Direção pretendida</label>
+          <select id="firewall-folder-direction">
+            <option value="both">Entrada e saída</option>
+            <option value="in">Somente entrada</option>
+            <option value="out">Somente saída</option>
+          </select>
+          <button class="primary-button" id="firewall-folder-scan" type="button">Localizar executáveis</button>
+        </div>
+        <div id="firewall-preview-state" class="defender-collection-state qboa-activity-target" data-state="empty" aria-live="polite">
+          <strong>Aguardando pasta</strong><p>Informe uma pasta para listar os arquivos .exe encontrados nela e nas subpastas.</p>
+        </div>
+        <div id="firewall-preview-results" class="firewall-preview-results" hidden>
+          <ul id="firewall-executable-list"></ul>
+        </div>
+        <p class="defender-note">Pré-visualização somente de leitura. Nenhuma regra do Firewall será criada, alterada ou removida nesta etapa.</p>
+      </section>
+    </section>`;
+  document.body.appendChild(modal);
+  const close = () => {
+    modal.remove();
+  };
+  modal.querySelector("#firewall-folder-close").addEventListener("click", close);
+  modal.addEventListener("click", (event) => { if (event.target === modal) close(); });
+  modal.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
+  const pathInput = modal.querySelector("#firewall-folder-path");
+  const scanButton = modal.querySelector("#firewall-folder-scan");
+  const state = modal.querySelector("#firewall-preview-state");
+  const results = modal.querySelector("#firewall-preview-results");
+  const list = modal.querySelector("#firewall-executable-list");
+  scanButton.addEventListener("click", async () => {
+    const folderPath = pathInput.value.trim();
+    if (!folderPath || scanButton.disabled) {
+      state.dataset.state = "error";
+      state.querySelector("strong").textContent = "Informe uma pasta";
+      state.querySelector("p").textContent = "Digite o caminho completo da pasta que deseja analisar.";
+      return;
+    }
+    scanButton.disabled = true;
+    results.hidden = true;
+    list.replaceChildren();
+    state.hidden = false;
+    state.dataset.state = "working";
+    state.querySelector("strong").textContent = "Analisando a pasta…";
+    state.querySelector("p").textContent = "Enumerando executáveis sem seguir links simbólicos.";
+    setDiagnosticActivity("run:firewall", true);
+    try {
+      const preview = await Qboa.previewFirewallFolder(folderPath);
+      state.dataset.state = "complete";
+      state.querySelector("strong").textContent = `${preview.total_count} executável(is) encontrado(s)`;
+      state.querySelector("p").textContent = preview.truncated
+        ? "A listagem atingiu o limite de segurança de 5.000 arquivos. Refine a pasta para continuar."
+        : `Pasta analisada: ${preview.folder_path}`;
+      preview.executables.forEach((path) => {
+        const item = document.createElement("li");
+        item.textContent = path;
+        list.appendChild(item);
+      });
+      results.hidden = false;
+    } catch (error) {
+      state.dataset.state = "error";
+      state.querySelector("strong").textContent = "Não foi possível analisar a pasta";
+      state.querySelector("p").textContent = String(error);
+    } finally {
+      scanButton.disabled = false;
+      setDiagnosticActivity("run:firewall", false);
+    }
+  });
+  pathInput.focus();
+}
 
 function defenderAgeLabel(value) {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return "Não registrada";
