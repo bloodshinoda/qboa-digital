@@ -3586,6 +3586,125 @@ async fn preview_firewall_folder(folder_path: String) -> Result<FirewallFolderPr
         .map_err(|error| format!("Falha ao aguardar a varredura da pasta: {error}"))?
 }
 
+#[derive(Clone, Serialize, serde::Deserialize)]
+struct FirewallRuleApplyResult {
+    created_count: usize,
+    existing_count: usize,
+    failed_count: usize,
+    failures: Vec<String>,
+}
+
+#[cfg(target_os = "windows")]
+fn apply_firewall_folder_rules(
+    folder_path: &str,
+    direction: &str,
+) -> Result<FirewallRuleApplyResult, String> {
+    let preview = collect_firewall_folder_preview(folder_path)?;
+    if preview.truncated {
+        return Err("A pasta contém mais de 5.000 executáveis. Refine a seleção antes de criar regras.".into());
+    }
+    if preview.executables.is_empty() {
+        return Err("Nenhum executável foi encontrado na pasta selecionada.".into());
+    }
+
+    let directions: &[&str] = match direction {
+        "in" => &["Inbound"],
+        "out" => &["Outbound"],
+        "both" => &["Inbound", "Outbound"],
+        _ => return Err("Direção de regra inválida.".into()),
+    };
+    let encoded = serde_json::to_string(&preview.executables)
+        .map_err(|error| format!("Não foi possível preparar a lista de executáveis: {error}"))?;
+    let encoded = encoded.replace('\'', "''");
+    let direction_list = directions
+        .iter()
+        .map(|value| format!("'{value}'"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let script = format!(
+        r#"$ErrorActionPreference='Stop'
+$items=ConvertFrom-Json -InputObject '{encoded}'
+$directions=@({direction_list})
+$group='QBoa Digital - Bloqueio por aplicativo'
+$created=0
+$existingCount=0
+$failures=New-Object System.Collections.Generic.List[string]
+foreach($exe in $items) {{
+  foreach($ruleDirection in $directions) {{
+    try {{
+      $fullPath=[System.IO.Path]::GetFullPath([string]$exe)
+      if(-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) {{ throw 'O executável não existe mais.' }}
+      $normalized=$fullPath.ToLowerInvariant()
+      $sha=[System.Security.Cryptography.SHA256]::Create()
+      try {{ $hash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($normalized))).Replace('-','') }} finally {{ $sha.Dispose() }}
+      $suffix=if($ruleDirection -eq 'Inbound') {{ 'IN' }} else {{ 'OUT' }}
+      $name='QBoaDigital-' + $hash.Substring(0,32) + '-' + $suffix
+      $rule=Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue
+      if($rule) {{
+        if($rule.Group -ne $group) {{ throw 'Já existe uma regra com o identificador reservado, mas ela não pertence ao QBoa.' }}
+        $filter=Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction Stop
+        if(-not [string]::Equals([string]$filter.Program,$fullPath,[StringComparison]::OrdinalIgnoreCase)) {{ throw 'A regra existente aponta para outro executável; nenhuma alteração foi feita nela.' }}
+        $existingCount++
+      }} else {{
+        $displayName='QBoa · Bloquear ' + [System.IO.Path]::GetFileName($fullPath)
+        New-NetFirewallRule -Name $name -DisplayName $displayName -Group $group -Direction $ruleDirection -Program $fullPath -Action Block -Enabled True -Profile Any -ErrorAction Stop | Out-Null
+        $created++
+      }}
+    }} catch {{
+      $failures.Add(([string]$exe + ' [' + [string]$ruleDirection + ']: ' + $_.Exception.Message))
+    }}
+  }}
+}}
+$result=[pscustomobject]@{{created_count=$created;existing_count=$existingCount;failed_count=$failures.Count;failures=@($failures)}}
+ConvertTo-Json -InputObject $result -Depth 4 -Compress"#
+    );
+
+    let mut command = Command::new("powershell");
+    command.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        &format!(
+            "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false); $OutputEncoding = New-Object System.Text.UTF8Encoding($false); {script}"
+        ),
+    ]);
+    command.creation_flags(0x08000000);
+    let output = command
+        .output()
+        .map_err(|error| format!("Não foi possível iniciar o gerenciamento do Firewall: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "O Windows não conseguiu criar as regras do Firewall: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    serde_json::from_slice::<FirewallRuleApplyResult>(&output.stdout)
+        .map_err(|error| format!("A resposta do Firewall não pôde ser interpretada: {error}"))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn apply_firewall_folder_rules(
+    _folder_path: &str,
+    _direction: &str,
+) -> Result<FirewallRuleApplyResult, String> {
+    Err("A criação de regras do Firewall está disponível somente no Windows.".into())
+}
+
+#[tauri::command]
+async fn create_firewall_folder_rules(
+    folder_path: String,
+    direction: String,
+) -> Result<FirewallRuleApplyResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        apply_firewall_folder_rules(&folder_path, &direction)
+    })
+    .await
+    .map_err(|error| format!("Falha ao aguardar a criação das regras do Firewall: {error}"))?
+}
+
 #[derive(Clone, Serialize)]
 struct NetworkDiagnosticsSnapshot {
     report: network_diagnostic::NetworkDiagnosticsReport,
@@ -4148,6 +4267,7 @@ fn main() {
             run_network_diagnostics,
             get_defender_diagnostic_snapshot,
             preview_firewall_folder,
+            create_firewall_folder_rules,
             get_technical_inventory_storage_snapshot,
             get_storage_integrity_candidates,
             run_storage_integrity_check,
