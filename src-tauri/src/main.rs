@@ -3327,8 +3327,8 @@ function Get-SeverityLabel($id) {
         0 { 'Desconhecida' }
         1 { 'Baixa' }
         2 { 'Moderada' }
-        3 { 'Alta' }
-        4 { 'Grave' }
+        4 { 'Alta' }
+        5 { 'Grave' }
         default { 'Código não documentado' }
     }
 }
