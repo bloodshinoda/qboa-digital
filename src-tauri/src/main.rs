@@ -3290,10 +3290,11 @@ function Get-ThreatStatusLabel($id) {
         4 { 'Removida' }
         5 { 'Permitida' }
         6 { 'Bloqueada' }
-        102 { 'Falha ao colocar em quarentena' }
-        103 { 'Falha ao remover' }
-        104 { 'Falha ao permitir' }
-        105 { 'Abandonada' }
+        102 { 'Falha ao limpar' }
+        103 { 'Falha ao colocar em quarentena' }
+        104 { 'Falha ao remover' }
+        105 { 'Falha ao permitir' }
+        106 { 'Abandonada' }
         107 { 'Falha ao bloquear' }
         default { 'Código não documentado' }
     }
@@ -3405,7 +3406,7 @@ try {
 } catch { $errors.Add("Serviços: $($_.Exception.Message)") }
 $activeThreatCount = if ($threatsQuerySucceeded) { @($threats | Where-Object { $_.IsActive -eq $true }).Count } else { $null }
 $unresolvedDetectionCount = if ($detectionsQuerySucceeded) { @($allDetections | Where-Object { $_.ThreatStatusID -in @(1, 102, 103, 104, 107) }).Count } else { $null }
-$abandonedDetectionCount = if ($detectionsQuerySucceeded) { @($allDetections | Where-Object { $_.ThreatStatusID -eq 105 }).Count } else { $null }
+$abandonedDetectionCount = if ($detectionsQuerySucceeded) { @($allDetections | Where-Object { $_.ThreatStatusID -eq 106 }).Count } else { $null }
 $protectionState = if ($null -eq $status) { 'unavailable' } elseif ($status.AntivirusEnabled -and $status.RealTimeProtectionEnabled) { 'protected' } else { 'attention_required' }
 $threatState = if (-not $threatsQuerySucceeded -or -not $detectionsQuerySucceeded) { 'incomplete' } elseif ($activeThreatCount -gt 0) { 'active_threats' } elseif ($unresolvedDetectionCount -gt 0) { 'unresolved_detections' } else { 'no_active_threats_reported' }
 $assessmentComplete = ($threatsQuerySucceeded -and $detectionsQuerySucceeded -and $null -ne $status)
