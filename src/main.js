@@ -3566,11 +3566,23 @@ function renderDefenderSnapshot(snapshot) {
   if (countsAvailable) {
     const activeThreatCount = Math.max(0, Number(assessment.active_threat_count) || 0);
     const unresolvedDetectionCount = Math.max(0, Number(assessment.unresolved_detection_count) || 0);
+    const inconclusiveRemediationCount = Math.max(0, Number(assessment.inconclusive_remediation_count) || 0);
     const activeThreatText = activeThreatCount === 1 ? "ameaça ativa" : "ameaças ativas";
     const unresolvedDetectionText = unresolvedDetectionCount === 1
-      ? "detecção não resolvida"
-      : "detecções não resolvidas";
-    summary.textContent = `${stateLabel} · ${activeThreatCount} ${activeThreatText} · ${unresolvedDetectionCount} ${unresolvedDetectionText}`;
+      ? "detecção pendente"
+      : "detecções pendentes";
+    const inconclusiveRemediationText = inconclusiveRemediationCount === 1
+      ? "remediação inconclusiva"
+      : "remediações inconclusivas";
+    const summaryParts = [
+      \`${stateLabel}\`,
+      \`${activeThreatCount} \`${activeThreatText}\`,
+      \`${unresolvedDetectionCount} \`${unresolvedDetectionText}\`
+    ];
+    if (inconclusiveRemediationCount > 0) {
+      summaryParts.push(\`${inconclusiveRemediationCount} \`${inconclusiveRemediationText}\`);
+    }
+    summary.textContent = summaryParts.join(" · ");
   } else {
     summary.textContent = `${stateLabel} · Avaliação incompleta: não foi possível consultar todo o histórico e os detalhes das ameaças.`;
   }
