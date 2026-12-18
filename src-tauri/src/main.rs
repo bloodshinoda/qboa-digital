@@ -4096,6 +4096,7 @@ fn finish_startup(app: AppHandle) -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             open_devtools,
             finish_startup,
