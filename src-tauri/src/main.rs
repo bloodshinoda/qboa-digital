@@ -3267,6 +3267,7 @@ async fn get_defender_diagnostic_snapshot() -> Result<DefenderDiagnosticSnapshot
     tauri::async_runtime::spawn_blocking(|| {
         let script = r#"
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $errors = [System.Collections.Generic.List[string]]::new()
 $status = $null
 $detections = @()
