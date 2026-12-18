@@ -3575,12 +3575,12 @@ function renderDefenderSnapshot(snapshot) {
       ? "remediação inconclusiva"
       : "remediações inconclusivas";
     const summaryParts = [
-      \`${stateLabel}\`,
-      \`${activeThreatCount} \`${activeThreatText}\`,
-      \`${unresolvedDetectionCount} \`${unresolvedDetectionText}\`
+      stateLabel,
+      activeThreatCount + " " + activeThreatText,
+      unresolvedDetectionCount + " " + unresolvedDetectionText
     ];
     if (inconclusiveRemediationCount > 0) {
-      summaryParts.push(\`${inconclusiveRemediationCount} \`${inconclusiveRemediationText}\`);
+      summaryParts.push(inconclusiveRemediationCount + " " + inconclusiveRemediationText);
     }
     summary.textContent = summaryParts.join(" · ");
   } else {
