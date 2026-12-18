@@ -3333,6 +3333,29 @@ function Get-SeverityLabel($id) {
         default { 'Código não documentado' }
     }
 }
+function Get-ThreatErrorInfo($code) {
+    if ($null -eq $code -or [int64]$code -eq 0) { return $null }
+    try {
+        $unsignedCode = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int32]$code), 0)
+        $hexCode = '0x{0:X8}' -f $unsignedCode
+    } catch { return $null }
+    $info = switch ($hexCode) {
+        '0x80508020' { @('Configuração inválida do mecanismo antimalware.', 'O Defender identificou um problema de configuração. Verifique as definições do antivírus e tente novamente.') }
+        '0x80508021' { @('O Defender não conseguiu colocar a ameaça em quarentena.', 'Atualize as definições e verifique se o usuário tem permissão para acessar os recursos necessários.') }
+        '0x80508022' { @('É necessário reiniciar o Windows para concluir a remoção.', 'Reinicie o computador e confira novamente o histórico de proteção.') }
+        '0x80508023' { @('A ameaça não foi encontrada no local esperado.', 'O item pode já ter sido removido ou bloqueado antes da quarentena. Atualize as definições e execute uma nova verificação para confirmar o estado atual.') }
+        '0x80508024' { @('O Defender exige uma verificação completa.', 'Execute uma verificação completa do sistema e confira novamente o histórico de proteção.') }
+        '0x80508025' { @('A remoção exige etapas manuais.', 'Consulte os detalhes específicos da ameaça no histórico de proteção e siga as instruções de correção indicadas pelo Defender.') }
+        '0x80508026' { @('A ação de remoção não é compatível com esse tipo de contêiner.', 'Se a detecção estiver dentro de um arquivo compactado, remova o item do arquivo ou exclua o contêiner conforme necessário.') }
+        '0x80508027' { @('A remoção de ameaças de baixa ou média gravidade está desabilitada.', 'Revise a configuração de remediação do Defender e o item detectado.') }
+        '0x80508029' { @('É necessária uma nova verificação da ameaça.', 'Atualize as definições e execute uma nova verificação.') }
+        default { $null }
+    }
+    if ($null -eq $info) {
+        return [ordered]@{ HexCode = $hexCode; Label = $null; Guidance = $null }
+    }
+    return [ordered]@{ HexCode = $hexCode; Label = $info[0]; Guidance = $info[1] }
+}
 try {
     if (-not (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue)) {
         throw 'Cmdlet Get-MpComputerStatus indisponível.'
@@ -3361,12 +3384,16 @@ try {
         $allDetections = @(Get-MpThreatDetection | Sort-Object InitialDetectionTime -Descending)
         $detectionsQuerySucceeded = $true
         $detections = @($allDetections | Select-Object -First 25 | ForEach-Object {
+            $errorInfo = Get-ThreatErrorInfo $_.ThreatStatusErrorCode
             [ordered]@{
                 ThreatID = $_.ThreatID
                 DetectionID = $_.DetectionID
                 ThreatStatusID = $_.ThreatStatusID
                 ThreatStatusLabel = Get-ThreatStatusLabel $_.ThreatStatusID
                 ThreatStatusErrorCode = $_.ThreatStatusErrorCode
+                ThreatStatusErrorHex = $errorInfo.HexCode
+                ThreatStatusErrorLabel = $errorInfo.Label
+                ThreatStatusErrorGuidance = $errorInfo.Guidance
                 DetectionSourceTypeID = $_.DetectionSourceTypeID
                 DetectionSourceLabel = Get-DetectionSourceLabel $_.DetectionSourceTypeID
                 ActionSuccess = $_.ActionSuccess
