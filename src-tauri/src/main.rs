@@ -3432,18 +3432,30 @@ try {
         Select-Object Name, State, StartMode, ExitCode)
 } catch { $errors.Add("Serviços: $($_.Exception.Message)") }
 $activeThreatCount = if ($threatsQuerySucceeded) { @($threats | Where-Object { $_.IsActive -eq $true }).Count } else { $null }
-$unresolvedDetectionCount = if ($detectionsQuerySucceeded) { @($allDetections | Where-Object { $_.ThreatStatusID -in @(1, 102, 103, 104, 107) }).Count } else { $null }
+$inconclusiveRemediationCount = if ($detectionsQuerySucceeded) {
+    @($allDetections | Where-Object {
+        $_.ThreatStatusID -eq 103 -and $null -ne $_.ThreatStatusErrorCode -and [int64]$_.ThreatStatusErrorCode -eq -2142207965
+    }).Count
+} else { $null }
+$unresolvedDetectionCount = if ($detectionsQuerySucceeded) {
+    @($allDetections | Where-Object {
+        $_.ThreatStatusID -in @(1, 102, 103, 104, 107) -and -not (
+            $_.ThreatStatusID -eq 103 -and $null -ne $_.ThreatStatusErrorCode -and [int64]$_.ThreatStatusErrorCode -eq -2142207965
+        )
+    }).Count
+} else { $null }
 $abandonedDetectionCount = if ($detectionsQuerySucceeded) { @($allDetections | Where-Object { $_.ThreatStatusID -eq 106 }).Count } else { $null }
 $protectionState = if ($null -eq $status) { 'unavailable' } elseif ($status.AntivirusEnabled -and $status.RealTimeProtectionEnabled) { 'protected' } else { 'attention_required' }
-$threatState = if (-not $threatsQuerySucceeded -or -not $detectionsQuerySucceeded) { 'incomplete' } elseif ($activeThreatCount -gt 0) { 'active_threats' } elseif ($unresolvedDetectionCount -gt 0) { 'unresolved_detections' } else { 'no_active_threats_reported' }
+$threatState = if (-not $threatsQuerySucceeded -or -not $detectionsQuerySucceeded) { 'incomplete' } elseif ($activeThreatCount -gt 0) { 'active_threats' } elseif ($unresolvedDetectionCount -gt 0) { 'unresolved_detections' } elseif ($inconclusiveRemediationCount -gt 0) { 'remediation_inconclusive' } else { 'no_active_threats_reported' }
 $assessmentComplete = ($threatsQuerySucceeded -and $detectionsQuerySucceeded -and $null -ne $status)
-$attentionRequired = if (-not $assessmentComplete) { $null } else { ($activeThreatCount -gt 0 -or $unresolvedDetectionCount -gt 0 -or $protectionState -eq 'attention_required') }
+$attentionRequired = if (-not $assessmentComplete) { $null } else { ($activeThreatCount -gt 0 -or $unresolvedDetectionCount -gt 0 -or $inconclusiveRemediationCount -gt 0 -or $protectionState -eq 'attention_required') }
 $assessment = [ordered]@{
     protection_state = $protectionState
     threat_state = $threatState
     assessment_state = if ($assessmentComplete) { 'complete' } else { 'partial' }
     active_threat_count = $activeThreatCount
     unresolved_detection_count = $unresolvedDetectionCount
+    inconclusive_remediation_count = $inconclusiveRemediationCount
     abandoned_detection_count = $abandonedDetectionCount
     attention_required = $attentionRequired
     history_total_count = if ($detectionsQuerySucceeded) { $allDetections.Count } else { $null }
