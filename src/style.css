@@ -1890,6 +1890,8 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 .firewall-entry-card:focus-visible { outline:2px solid #6ee7a0; outline-offset:3px; }
 .firewall-folder-panel { display:grid; gap:14px; }
 .firewall-folder-fields { display:grid; grid-template-columns:minmax(0,1fr) minmax(180px,.35fr); gap:10px 14px; align-items:end; }
+.firewall-folder-path-row { display:grid; grid-column:1 / -1; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:stretch; }
+.firewall-folder-path-row button { width:auto; white-space:nowrap; }
 .firewall-folder-fields label { color:rgba(255,255,255,.78); font-size:.82rem; font-weight:600; }
 .firewall-folder-fields input,
 .firewall-folder-fields select {
@@ -1907,6 +1909,7 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 .firewall-preview-results li:last-child { border-bottom:0; }
 @media(max-width:600px) {
   .firewall-folder-fields { grid-template-columns:1fr; }
+  .firewall-folder-path-row { grid-template-columns:minmax(0,1fr) auto; }
   .firewall-folder-fields label,
   .firewall-folder-fields input,
   .firewall-folder-fields select,
