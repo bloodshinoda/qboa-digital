@@ -3497,6 +3497,80 @@ $state = if ($null -eq $status) { 'unavailable' } elseif ($errors.Count -gt 0) {
 }
 
 #[derive(Clone, Serialize)]
+struct FirewallFolderPreview {
+    folder_path: String,
+    executables: Vec<String>,
+    total_count: usize,
+    truncated: bool,
+}
+
+/// Varre executáveis sem seguir links simbólicos/reparse points e sem alterar regras.
+fn collect_firewall_folder_preview(folder_path: &str) -> Result<FirewallFolderPreview, String> {
+    use std::path::Path;
+
+    let requested = Path::new(folder_path.trim());
+    if folder_path.trim().is_empty() {
+        return Err("Informe o caminho de uma pasta.".into());
+    }
+    let root = requested
+        .canonicalize()
+        .map_err(|error| format!("Não foi possível acessar a pasta informada: {error}"))?;
+    if !root.is_dir() {
+        return Err("O caminho informado não é uma pasta.".into());
+    }
+
+    let mut pending = vec![root.clone()];
+    let mut executables = Vec::new();
+    let mut truncated = false;
+    const MAX_EXECUTABLES: usize = 5000;
+
+    while let Some(directory) = pending.pop() {
+        let entries = std::fs::read_dir(&directory)
+            .map_err(|error| format!("Não foi possível enumerar '{}': {error}", directory.display()))?;
+        for entry in entries {
+            let entry = entry.map_err(|error| format!("Falha ao enumerar conteúdo de '{}': {error}", directory.display()))?;
+            let file_type = entry.file_type()
+                .map_err(|error| format!("Não foi possível consultar '{}': {error}", entry.path().display()))?;
+            if file_type.is_symlink() {
+                continue;
+            }
+            let path = entry.path();
+            if file_type.is_dir() {
+                pending.push(path);
+            } else if file_type.is_file()
+                && path.extension().and_then(|value| value.to_str())
+                    .map(|value| value.eq_ignore_ascii_case("exe")).unwrap_or(false)
+            {
+                if executables.len() >= MAX_EXECUTABLES {
+                    truncated = true;
+                    break;
+                }
+                executables.push(path.to_string_lossy().into_owned());
+            }
+        }
+        if truncated {
+            break;
+        }
+    }
+
+    executables.sort_unstable_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+    let total_count = executables.len();
+    Ok(FirewallFolderPreview {
+        folder_path: root.to_string_lossy().into_owned(),
+        executables,
+        total_count,
+        truncated,
+    })
+}
+
+#[tauri::command]
+async fn preview_firewall_folder(folder_path: String) -> Result<FirewallFolderPreview, String> {
+    tauri::async_runtime::spawn_blocking(move || collect_firewall_folder_preview(&folder_path))
+        .await
+        .map_err(|error| format!("Falha ao aguardar a varredura da pasta: {error}"))?
+}
+
+#[derive(Clone, Serialize)]
 struct NetworkDiagnosticsSnapshot {
     report: network_diagnostic::NetworkDiagnosticsReport,
 }
@@ -4056,6 +4130,7 @@ fn main() {
             get_technical_inventory_network_snapshot,
             run_network_diagnostics,
             get_defender_diagnostic_snapshot,
+            preview_firewall_folder,
             get_technical_inventory_storage_snapshot,
             get_storage_integrity_candidates,
             run_storage_integrity_check,
