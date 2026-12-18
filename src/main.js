@@ -3563,7 +3563,10 @@ function openFirewallFolderManager() {
       <section class="defender-diagnostic-panel firewall-folder-panel">
         <div class="firewall-folder-fields">
           <label for="firewall-folder-path">Pasta a analisar</label>
-          <input id="firewall-folder-path" type="text" autocomplete="off" spellcheck="false" placeholder="Ex.: C:\\Program Files\\Aplicativo" />
+          <div class="firewall-folder-path-row">
+            <input id="firewall-folder-path" type="text" autocomplete="off" spellcheck="false" placeholder="Ex.: C:\\Program Files\\Aplicativo" />
+            <button class="secondary-button" id="firewall-folder-browse" type="button">Procurar...</button>
+          </div>
           <label for="firewall-folder-direction">Direção pretendida</label>
           <select id="firewall-folder-direction">
             <option value="both">Entrada e saída</option>
@@ -3589,7 +3592,29 @@ function openFirewallFolderManager() {
   modal.addEventListener("click", (event) => { if (event.target === modal) close(); });
   modal.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
   const pathInput = modal.querySelector("#firewall-folder-path");
+  const browseButton = modal.querySelector("#firewall-folder-browse");
   const scanButton = modal.querySelector("#firewall-folder-scan");
+  browseButton.addEventListener("click", async () => {
+    if (browseButton.disabled) return;
+    browseButton.disabled = true;
+    try {
+      const selectedPath = await window.__TAURI__.dialog.open({
+        directory: true,
+        multiple: false,
+        title: "Selecionar pasta para analisar"
+      });
+      if (typeof selectedPath === "string" && selectedPath.trim()) {
+        pathInput.value = selectedPath;
+        pathInput.focus();
+      }
+    } catch (error) {
+      state.dataset.state = "error";
+      state.querySelector("strong").textContent = "Não foi possível abrir o seletor de pastas";
+      state.querySelector("p").textContent = String(error);
+    } finally {
+      browseButton.disabled = false;
+    }
+  });
   const state = modal.querySelector("#firewall-preview-state");
   const results = modal.querySelector("#firewall-preview-results");
   const list = modal.querySelector("#firewall-executable-list");
