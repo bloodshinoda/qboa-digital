@@ -3631,15 +3631,14 @@ function renderDefenderSnapshot(snapshot) {
       detection.CurrentThreatExecutionStatusLabel ? `Execução: ${detection.CurrentThreatExecutionStatusLabel}` : null,
       threat?.DidThreatExecute === true ? "A ameaça chegou a executar" : threat?.DidThreatExecute === false ? "Execução da ameaça não registrada" : null,
       detection.ProcessName && detection.ProcessName !== "Unknown" ? `Processo: ${detection.ProcessName}` : null,
-      detection.ThreatStatusErrorCode ? `Código de erro do status: ${detection.ThreatStatusErrorCode}` : null,
+      detection.ThreatStatusErrorLabel ? `Detalhe do erro: ${detection.ThreatStatusErrorLabel}` : null,
+      detection.ThreatStatusErrorGuidance ? `Orientação: ${detection.ThreatStatusErrorGuidance}` : null,
+      detection.ThreatStatusErrorCode !== null && detection.ThreatStatusErrorCode !== undefined && Number(detection.ThreatStatusErrorCode) !== 0
+        ? `Código técnico: ${detection.ThreatStatusErrorCode}${detection.ThreatStatusErrorHex ? ` (${detection.ThreatStatusErrorHex})` : ""}`
+        : null,
       ...(Array.isArray(detection.Resources) ? detection.Resources : [])
     ].filter(Boolean).join(" · ");
-    const action = document.createElement("small");
-    const actionSuccess = detection.ActionSuccess === true
-      ? "Sim"
-      : detection.ActionSuccess === false ? "Não" : "Não informado";
-    action.textContent = `Ação reportada pelo Defender como bem-sucedida: ${actionSuccess} · ID da ação: ${detection.CleaningActionID ?? "não informado"}`;
-    item.append(heading, status, details, action);
+    item.append(heading, status, details);
     detections.appendChild(item);
   });
   if (!detections.childElementCount) {
