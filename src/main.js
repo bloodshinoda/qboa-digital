@@ -349,6 +349,10 @@ const Qboa = {
     return invoke("preview_firewall_folder", { folderPath });
   },
 
+  async createFirewallFolderRules(folderPath, direction) {
+    return invoke("create_firewall_folder_rules", { folderPath, direction });
+  },
+
   async getTechnicalInventoryDisplaySnapshot() {
     return invoke("get_technical_inventory_display_snapshot");
   },
@@ -3573,7 +3577,8 @@ function openFirewallFolderManager() {
             <option value="in">Somente entrada</option>
             <option value="out">Somente saída</option>
           </select>
-          <button class="primary-button" id="firewall-folder-scan" type="button">Localizar executáveis</button>
+          <button class="primary-button" id="firewall-folder-apply" type="button" disabled>Criar regras de bloqueio</button>
+          <button class="secondary-button" id="firewall-folder-scan" type="button">Localizar executáveis</button>
         </div>
         <div id="firewall-preview-state" class="defender-collection-state qboa-activity-target" data-state="empty" aria-live="polite">
           <strong>Aguardando pasta</strong><p>Informe uma pasta para listar os arquivos .exe encontrados nela e nas subpastas.</p>
@@ -3581,7 +3586,7 @@ function openFirewallFolderManager() {
         <div id="firewall-preview-results" class="firewall-preview-results" hidden>
           <ul id="firewall-executable-list"></ul>
         </div>
-        <p class="defender-note">Pré-visualização somente de leitura. Nenhuma regra do Firewall será criada, alterada ou removida nesta etapa.</p>
+        <p class="defender-note">As regras bloqueiam a comunicação dos executáveis selecionados conforme a direção escolhida. Aplicativos afetados podem perder acesso à rede. O QBoa identifica suas próprias regras pelo grupo “QBoa Digital - Bloqueio por aplicativo”.</p>
       </section>
     </section>`;
   document.body.appendChild(modal);
@@ -3594,6 +3599,13 @@ function openFirewallFolderManager() {
   const pathInput = modal.querySelector("#firewall-folder-path");
   const browseButton = modal.querySelector("#firewall-folder-browse");
   const scanButton = modal.querySelector("#firewall-folder-scan");
+  const applyButton = modal.querySelector("#firewall-folder-apply");
+  const directionSelect = modal.querySelector("#firewall-folder-direction");
+  let previewReady = false;
+  pathInput.addEventListener("input", () => {
+    previewReady = false;
+    applyButton.disabled = true;
+  });
   browseButton.addEventListener("click", async () => {
     if (browseButton.disabled) return;
     browseButton.disabled = true;
@@ -3647,12 +3659,48 @@ function openFirewallFolderManager() {
         list.appendChild(item);
       });
       results.hidden = false;
+      previewReady = preview.total_count > 0 && !preview.truncated;
+      applyButton.disabled = !previewReady;
     } catch (error) {
+      previewReady = false;
+      applyButton.disabled = true;
       state.dataset.state = "error";
       state.querySelector("strong").textContent = "Não foi possível analisar a pasta";
       state.querySelector("p").textContent = String(error);
     } finally {
       scanButton.disabled = false;
+      setDiagnosticActivity("run:firewall", false);
+    }
+  });
+  applyButton.addEventListener("click", async () => {
+    const folderPath = pathInput.value.trim();
+    if (!previewReady || !folderPath || applyButton.disabled) return;
+    applyButton.disabled = true;
+    scanButton.disabled = true;
+    state.hidden = false;
+    state.dataset.state = "working";
+    state.querySelector("strong").textContent = "Criando regras do Firewall…";
+    state.querySelector("p").textContent = "O Windows está aplicando os bloqueios aos executáveis encontrados.";
+    setDiagnosticActivity("run:firewall", true);
+    try {
+      const result = await Qboa.createFirewallFolderRules(folderPath, directionSelect.value);
+      const parts = [
+        result.created_count + " regra(s) criada(s)",
+        result.existing_count + " já existente(s)"
+      ];
+      if (result.failed_count > 0) parts.push(result.failed_count + " falha(s)");
+      state.dataset.state = result.failed_count > 0 ? "error" : "complete";
+      state.querySelector("strong").textContent = parts.join(" · ");
+      state.querySelector("p").textContent = result.failures?.length
+        ? result.failures.slice(0, 5).join(" | ")
+        : "As regras foram verificadas no Firewall do Windows.";
+    } catch (error) {
+      state.dataset.state = "error";
+      state.querySelector("strong").textContent = "Não foi possível criar as regras";
+      state.querySelector("p").textContent = String(error);
+    } finally {
+      scanButton.disabled = false;
+      applyButton.disabled = false;
       setDiagnosticActivity("run:firewall", false);
     }
   });
