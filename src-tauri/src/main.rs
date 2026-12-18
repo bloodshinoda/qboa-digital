@@ -3525,12 +3525,25 @@ fn collect_firewall_folder_preview(folder_path: &str) -> Result<FirewallFolderPr
     const MAX_EXECUTABLES: usize = 5000;
 
     while let Some(directory) = pending.pop() {
-        let entries = std::fs::read_dir(&directory)
-            .map_err(|error| format!("Não foi possível enumerar '{}': {error}", directory.display()))?;
+        let entries = std::fs::read_dir(&directory).map_err(|error| {
+            format!(
+                "Não foi possível enumerar '{}': {error}",
+                directory.display()
+            )
+        })?;
         for entry in entries {
-            let entry = entry.map_err(|error| format!("Falha ao enumerar conteúdo de '{}': {error}", directory.display()))?;
-            let file_type = entry.file_type()
-                .map_err(|error| format!("Não foi possível consultar '{}': {error}", entry.path().display()))?;
+            let entry = entry.map_err(|error| {
+                format!(
+                    "Falha ao enumerar conteúdo de '{}': {error}",
+                    directory.display()
+                )
+            })?;
+            let file_type = entry.file_type().map_err(|error| {
+                format!(
+                    "Não foi possível consultar '{}': {error}",
+                    entry.path().display()
+                )
+            })?;
             if file_type.is_symlink() {
                 continue;
             }
@@ -3538,8 +3551,11 @@ fn collect_firewall_folder_preview(folder_path: &str) -> Result<FirewallFolderPr
             if file_type.is_dir() {
                 pending.push(path);
             } else if file_type.is_file()
-                && path.extension().and_then(|value| value.to_str())
-                    .map(|value| value.eq_ignore_ascii_case("exe")).unwrap_or(false)
+                && path
+                    .extension()
+                    .and_then(|value| value.to_str())
+                    .map(|value| value.eq_ignore_ascii_case("exe"))
+                    .unwrap_or(false)
             {
                 if executables.len() >= MAX_EXECUTABLES {
                     truncated = true;
