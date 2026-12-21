@@ -292,12 +292,36 @@ pub fn run_network_diagnostics(adapters: &[NetworkAdapterInfo]) -> NetworkDiagno
     checks.push(ping_linuxuniverse());
 
     let services = [
-        ServiceTarget { id: "github", name: "GitHub", host: "github.com" },
-        ServiceTarget { id: "whatsapp", name: "WhatsApp", host: "web.whatsapp.com" },
-        ServiceTarget { id: "google", name: "Google", host: "www.google.com" },
-        ServiceTarget { id: "cloudflare", name: "Cloudflare", host: "www.cloudflare.com" },
-        ServiceTarget { id: "aws", name: "AWS", host: "aws.amazon.com" },
-        ServiceTarget { id: "azure", name: "Microsoft Azure", host: "azure.microsoft.com" },
+        ServiceTarget {
+            id: "github",
+            name: "GitHub",
+            host: "github.com",
+        },
+        ServiceTarget {
+            id: "whatsapp",
+            name: "WhatsApp",
+            host: "web.whatsapp.com",
+        },
+        ServiceTarget {
+            id: "google",
+            name: "Google",
+            host: "www.google.com",
+        },
+        ServiceTarget {
+            id: "cloudflare",
+            name: "Cloudflare",
+            host: "www.cloudflare.com",
+        },
+        ServiceTarget {
+            id: "aws",
+            name: "AWS",
+            host: "aws.amazon.com",
+        },
+        ServiceTarget {
+            id: "azure",
+            name: "Microsoft Azure",
+            host: "azure.microsoft.com",
+        },
     ];
     for service in &services {
         checks.extend(service_connectivity_checks(service));
