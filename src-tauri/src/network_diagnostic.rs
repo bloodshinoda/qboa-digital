@@ -123,7 +123,7 @@ fn resolve_host(host: &'static str) -> Result<Vec<SocketAddr>, String> {
     receiver
         .recv_timeout(Duration::from_secs(4))
         .map_err(|error| match error {
-            mpsc::RecvTimeoutError::Timeout => "A resolução DNS excedeu 4 segundos.".to_string(),
+            mpsc::RecvTimeoutError::Timeout => "Tempo esgotado: a resolução DNS excedeu o limite de 4 segundos.".to_string(),
             other => format!("Falha ao receber a resposta DNS: {other}"),
         })?
 }
@@ -201,14 +201,14 @@ fn service_connectivity_checks(target: &ServiceTarget) -> Vec<NetworkCheckResult
                 result(
                     &format!("service_{}_ipv4", target.id),
                     &format!("{} · IPv4", target.name),
-                    "inconclusive",
+                    "timeout",
                     detail.clone(),
                     started,
                 ),
                 result(
                     &format!("service_{}_ipv6", target.id),
                     &format!("{} · IPv6", target.name),
-                    "inconclusive",
+                    "timeout",
                     detail,
                     started,
                 ),
