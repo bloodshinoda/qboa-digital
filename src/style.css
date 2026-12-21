@@ -1945,3 +1945,5 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 @media (max-width:560px) {
   .network-service-grid,.network-general-results { grid-template-columns:minmax(0,1fr); }
 }
+
+.network-service-family[data-status="timeout"] > .network-status-dot { background:#d6a448; }
