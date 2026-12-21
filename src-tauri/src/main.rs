@@ -3505,6 +3505,18 @@ struct FirewallFolderPreview {
 }
 
 /// Varre executáveis sem seguir links simbólicos/reparse points e sem alterar regras.
+fn firewall_path_without_extended_prefix(path: &std::path::Path) -> String {
+    let value = path.to_string_lossy();
+    if let Some(unc_path) = value.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{}", unc_path)
+    } else {
+        value
+            .strip_prefix(r"\\?\")
+            .unwrap_or(value.as_ref())
+            .to_string()
+    }
+}
+
 fn collect_firewall_folder_preview(folder_path: &str) -> Result<FirewallFolderPreview, String> {
     use std::path::Path;
 
@@ -3561,7 +3573,7 @@ fn collect_firewall_folder_preview(folder_path: &str) -> Result<FirewallFolderPr
                     truncated = true;
                     break;
                 }
-                executables.push(path.to_string_lossy().into_owned());
+                executables.push(firewall_path_without_extended_prefix(&path));
             }
         }
         if truncated {
@@ -3572,7 +3584,7 @@ fn collect_firewall_folder_preview(folder_path: &str) -> Result<FirewallFolderPr
     executables.sort_unstable_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
     let total_count = executables.len();
     Ok(FirewallFolderPreview {
-        folder_path: root.to_string_lossy().into_owned(),
+        folder_path: firewall_path_without_extended_prefix(&root),
         executables,
         total_count,
         truncated,
