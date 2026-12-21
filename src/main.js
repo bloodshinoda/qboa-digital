@@ -3667,10 +3667,12 @@ async function runNetworkDiagnostics() {
         updated.textContent = "Atualizado: " + item.updated_at;
         card.appendChild(updated);
       }
-      const source = document.createElement("small");
-      source.className = "network-official-source";
-      source.textContent = "Fonte: " + item.source_url;
-      card.appendChild(source);
+      if (item.source_url) {
+        const source = document.createElement("small");
+        source.className = "network-official-source";
+        source.textContent = "Fonte: " + item.source_url;
+        card.appendChild(source);
+      }
       officialGrid.appendChild(card);
     });
     if (officialGrid.childElementCount) officialSection.appendChild(officialGrid);
