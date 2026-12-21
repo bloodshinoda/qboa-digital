@@ -3513,7 +3513,7 @@ async function runNetworkDiagnostics() {
   const results = document.getElementById("network-diagnostics-results");
   if (!button || !summary || !results) return;
   button.disabled = true;
-  summary.textContent = "Testando gateway, DNS e destinos externos…";
+  summary.textContent = "Testando gateway, DNS e acesso HTTPS aos serviços por IPv4 e IPv6…";
   results.replaceChildren();
   setDiagnosticActivity("run:network", true);
   try {
