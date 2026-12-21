@@ -123,7 +123,9 @@ fn resolve_host(host: &'static str) -> Result<Vec<SocketAddr>, String> {
     receiver
         .recv_timeout(Duration::from_secs(4))
         .map_err(|error| match error {
-            mpsc::RecvTimeoutError::Timeout => "Tempo esgotado: a resolução DNS excedeu o limite de 4 segundos.".to_string(),
+            mpsc::RecvTimeoutError::Timeout => {
+                "Tempo esgotado: a resolução DNS excedeu o limite de 4 segundos.".to_string()
+            }
             other => format!("Falha ao receber a resposta DNS: {other}"),
         })?
 }
@@ -158,6 +160,7 @@ fn service_family_check(
     }
 
     let mut last_error = String::new();
+    let mut all_timed_out = true;
     for address in candidates {
         match TcpStream::connect_timeout(&address, Duration::from_secs(2)) {
             Ok(_) => {
@@ -166,23 +169,34 @@ fn service_family_check(
                     &title,
                     "passed",
                     format!(
-                        "Conexão TCP/443 com {} estabelecida pelo endereço {address}.",
+                        "Conexão TCP/443 estabelecida com {} pelo endereço {address}.",
                         target.host
                     ),
                     started,
                 );
             }
-            Err(error) => last_error = format!("{address}: {error}"),
+            Err(error) => {
+                if error.kind() != std::io::ErrorKind::TimedOut {
+                    all_timed_out = false;
+                }
+                last_error = format!("{address}: {error}");
+            }
         }
     }
 
+    let status = if all_timed_out { "timeout" } else { "failed" };
+    let outcome = if all_timed_out {
+        "Tempo esgotado ao aguardar conexão TCP/443"
+    } else {
+        "Falha ao estabelecer conexão TCP/443"
+    };
     result(
         &id,
         &title,
-        "failed",
+        status,
         format!(
-            "Não foi possível estabelecer HTTPS/TCP pela família {} para {}. Última tentativa: {}",
-            family, target.host, last_error
+            "{outcome} pela família {family} para {}. Última tentativa: {last_error}",
+            target.host
         ),
         started,
     )
