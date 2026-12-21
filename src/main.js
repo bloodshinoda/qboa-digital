@@ -3520,27 +3520,82 @@ async function runNetworkDiagnostics() {
     const response = await Qboa.runNetworkDiagnostics();
     const report = response?.report;
     const checks = Array.isArray(report?.checks) ? report.checks : [];
-    const labels = { passed: "Aprovado", failed: "Falhou", inconclusive: "Inconclusivo" };
+    const labels = { passed: "Conectado", failed: "Falha", inconclusive: "Inconclusivo" };
+    const serviceNames = {
+      github: "GitHub",
+      whatsapp: "WhatsApp",
+      google: "Google",
+      cloudflare: "Cloudflare",
+      aws: "AWS",
+      azure: "Microsoft Azure"
+    };
     const counts = checks.reduce((acc, check) => {
       acc[check.status] = (acc[check.status] || 0) + 1;
       return acc;
     }, {});
     summary.textContent = checks.length + " verificações · " +
-      (counts.passed || 0) + " aprovadas · " + (counts.failed || 0) + " falhas · " +
+      (counts.passed || 0) + " conectadas · " + (counts.failed || 0) + " falhas · " +
       (counts.inconclusive || 0) + " inconclusivas · " + (report.duration_ms || 0) + " ms";
-    checks.forEach((check) => {
-      const item = document.createElement("li");
-      item.className = "network-diagnostic-result";
-      item.dataset.status = check.status;
+
+    const generalChecks = checks.filter((check) => !check.id?.startsWith("service_"));
+    if (generalChecks.length) {
+      const general = document.createElement("div");
+      general.className = "network-general-results";
+      generalChecks.forEach((check) => {
+        const item = document.createElement("div");
+        item.className = "network-general-result";
+        item.dataset.status = check.status;
+        const dot = document.createElement("span");
+        dot.className = "network-status-dot";
+        dot.setAttribute("aria-hidden", "true");
+        const content = document.createElement("div");
+        const title = document.createElement("strong");
+        title.textContent = check.title;
+        const state = document.createElement("span");
+        state.textContent = (labels[check.status] || "Estado desconhecido") + " · " + check.duration_ms + " ms";
+        const detail = document.createElement("small");
+        detail.textContent = check.detail;
+        content.append(title, state, detail);
+        item.append(dot, content);
+        general.appendChild(item);
+      });
+      results.appendChild(general);
+    }
+
+    const services = document.createElement("div");
+    services.className = "network-service-grid";
+    Object.entries(serviceNames).forEach(([id, name]) => {
+      const familyChecks = checks.filter((check) => check.id === "service_" + id + "_ipv4" || check.id === "service_" + id + "_ipv6");
+      if (!familyChecks.length) return;
+      const card = document.createElement("article");
+      card.className = "network-service-card";
       const heading = document.createElement("strong");
-      heading.textContent = check.title + " · " + (labels[check.status] || "Estado desconhecido");
-      const detail = document.createElement("p");
-      detail.textContent = check.detail;
-      const duration = document.createElement("small");
-      duration.textContent = check.duration_ms + " ms";
-      item.append(heading, detail, duration);
-      results.appendChild(item);
+      heading.textContent = name;
+      card.appendChild(heading);
+      ["ipv4", "ipv6"].forEach((family) => {
+        const check = familyChecks.find((entry) => entry.id.endsWith("_" + family));
+        if (!check) return;
+        const row = document.createElement("div");
+        row.className = "network-service-family";
+        row.dataset.status = check.status;
+        row.title = check.detail;
+        const dot = document.createElement("span");
+        dot.className = "network-status-dot";
+        dot.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.className = "network-service-family-label";
+        label.textContent = family.toUpperCase();
+        const state = document.createElement("span");
+        state.className = "network-service-family-state";
+        state.textContent = labels[check.status] || "Desconhecido";
+        const duration = document.createElement("small");
+        duration.textContent = check.duration_ms + " ms";
+        row.append(dot, label, state, duration);
+        card.appendChild(row);
+      });
+      services.appendChild(card);
     });
+    if (services.childElementCount) results.appendChild(services);
   } catch (error) {
     summary.textContent = "Não foi possível executar os testes de rede.";
     const item = document.createElement("li");
@@ -3551,7 +3606,6 @@ async function runNetworkDiagnostics() {
     setDiagnosticActivity("run:network", false);
   }
 }
-
 
 function openFirewallFolderManager() {
   document.getElementById("firewall-folder-modal")?.remove();
