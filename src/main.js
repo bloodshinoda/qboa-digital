@@ -3597,6 +3597,23 @@ async function runNetworkDiagnostics() {
       services.appendChild(card);
     });
     if (services.childElementCount) results.appendChild(services);
+
+    const technicalLog = document.createElement("details");
+    technicalLog.className = "network-technical-log";
+    const logSummary = document.createElement("summary");
+    logSummary.textContent = "Detalhes técnicos das tentativas";
+    const logList = document.createElement("ul");
+    checks.forEach((check) => {
+      const entry = document.createElement("li");
+      const heading = document.createElement("strong");
+      heading.textContent = check.title + " · " + (labels[check.status] || check.status) + " · " + check.duration_ms + " ms";
+      const detail = document.createElement("p");
+      detail.textContent = check.detail;
+      entry.append(heading, detail);
+      logList.appendChild(entry);
+    });
+    technicalLog.append(logSummary, logList);
+    results.appendChild(technicalLog);
   } catch (error) {
     summary.textContent = "Não foi possível executar os testes de rede.";
     const item = document.createElement("li");
