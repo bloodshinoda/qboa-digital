@@ -75,6 +75,7 @@ function diagnosticActivityTarget(reason) {
   if (reason.startsWith("inventory:network")) return document.getElementById("network-inventory-panel");
   if (reason.startsWith("inventory:storage")) return null;
   if (reason.startsWith("run:defender")) return document.getElementById("defender-collection-state");
+  if (reason.startsWith("run:network")) return document.querySelector(".network-diagnostics-panel");
   if (reason.startsWith("run:firewall")) return document.getElementById("firewall-preview-state");
   if (reason.startsWith("starting:cpu") || reason.startsWith("session:cpu")) return document.querySelector("#cpu-test-panel .cpu-test-chart-panel");
   if (reason.startsWith("starting:gpu") || reason.startsWith("session:gpu")) return document.querySelector("#gpu-test-panel .cpu-test-progress");
