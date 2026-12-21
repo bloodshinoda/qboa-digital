@@ -1893,18 +1893,19 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 .firewall-folder-path-row { display:grid; grid-column:1 / -1; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:stretch; }
 .firewall-folder-path-row button { width:auto; white-space:nowrap; }
 .firewall-folder-path-row input { grid-column:auto; height:100%; }
-.firewall-folder-fields label { color:rgba(255,255,255,.78); font-size:.82rem; font-weight:600; }
+ .firewall-folder-fields label,
+.firewall-direction-field label { color:rgba(255,255,255,.78); font-size:.82rem; font-weight:600; }
+.firewall-direction-field { display:grid; gap:7px; grid-column:2; }
+.firewall-direction-field select { width:100%; min-width:0; padding:11px 12px; color:#f4f7f5; border:1px solid rgba(255,255,255,.18); border-radius:8px; background:#101613; font:inherit; }
+.firewall-apply-button { width:100%; }
+.firewall-folder-fields > #firewall-folder-scan { grid-column:1 / -1; justify-self:start; }
 .firewall-folder-fields input,
 .firewall-folder-fields select {
   width:100%; min-width:0; padding:11px 12px; color:#f4f7f5;
   border:1px solid rgba(255,255,255,.18); border-radius:8px;
   background:#101613; font:inherit;
 }
-.firewall-folder-fields > label:first-child,
-.firewall-folder-fields > #firewall-folder-apply,
-.firewall-folder-fields > #firewall-folder-scan { grid-column:1 / -1; }
-.firewall-folder-fields > #firewall-folder-apply { width:100%; }
-.firewall-folder-fields > #firewall-folder-scan { justify-self:start; }
+ .firewall-folder-fields > label:first-child { grid-column:1 / -1; }
 .firewall-preview-results { max-height:38vh; overflow:auto; border:1px solid rgba(255,255,255,.1); border-radius:9px; background:rgba(0,0,0,.16); }
 .firewall-preview-results ul { display:grid; gap:0; margin:0; padding:0; list-style:none; }
 .firewall-preview-results li { padding:9px 12px; border-bottom:1px solid rgba(255,255,255,.07); color:rgba(255,255,255,.82); font: .78rem/1.45 Consolas, "Cascadia Mono", monospace; overflow-wrap:anywhere; }
@@ -1912,11 +1913,7 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 @media(max-width:600px) {
   .firewall-folder-fields { grid-template-columns:1fr; }
   .firewall-folder-path-row { grid-template-columns:minmax(0,1fr) auto; }
-  .firewall-folder-fields > label,
-  .firewall-folder-fields > select { grid-column:1; }
-  .firewall-folder-fields > #firewall-folder-apply,
-  .firewall-folder-fields > #firewall-folder-scan {
-    grid-column:1;
-    width:100%;
-  }
+  .firewall-direction-field { grid-column:1; }
+  .firewall-folder-fields > #firewall-folder-scan { grid-column:1; width:100%; }
+  .firewall-apply-button { width:100%; }
 }
