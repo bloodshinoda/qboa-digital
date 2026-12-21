@@ -22,6 +22,12 @@ pub struct NetworkDiagnosticsReport {
     pub duration_ms: u64,
 }
 
+struct ServiceTarget {
+    id: &'static str,
+    name: &'static str,
+    host: &'static str,
+}
+
 fn result(
     id: &str,
     title: &str,
@@ -104,19 +110,117 @@ fn ping_linuxuniverse() -> NetworkCheckResult {
     }
 }
 
-fn dns_resolution() -> NetworkCheckResult {
-    let started = Instant::now();
+fn resolve_host(host: &'static str) -> Result<Vec<SocketAddr>, String> {
     let (sender, receiver) = mpsc::channel();
-
     thread::spawn(move || {
-        let resolved = ("example.com", 443)
+        let resolved = (host, 443)
             .to_socket_addrs()
-            .map(|addresses| addresses.map(|address| address.ip()).collect::<Vec<_>>());
+            .map(|addresses| addresses.collect::<Vec<_>>())
+            .map_err(|error| error.to_string());
         let _ = sender.send(resolved);
     });
 
-    match receiver.recv_timeout(Duration::from_secs(4)) {
-        Ok(Ok(addresses)) if !addresses.is_empty() => result(
+    receiver
+        .recv_timeout(Duration::from_secs(4))
+        .map_err(|error| match error {
+            mpsc::RecvTimeoutError::Timeout => "A resolução DNS excedeu 4 segundos.".to_string(),
+            other => format!("Falha ao receber a resposta DNS: {other}"),
+        })?
+}
+
+fn service_family_check(
+    target: &ServiceTarget,
+    addresses: &[SocketAddr],
+    ipv4: bool,
+) -> NetworkCheckResult {
+    let started = Instant::now();
+    let family = if ipv4 { "IPv4" } else { "IPv6" };
+    let id = format!("service_{}_{}", target.id, family.to_lowercase());
+    let title = format!("{} · {}", target.name, family);
+    let candidates = addresses
+        .iter()
+        .filter(|address| address.is_ipv4() == ipv4)
+        .take(2)
+        .copied()
+        .collect::<Vec<_>>();
+
+    if candidates.is_empty() {
+        return result(
+            &id,
+            &title,
+            "inconclusive",
+            format!(
+                "{} não publicou um endereço {} na resposta DNS recebida.",
+                target.host, family
+            ),
+            started,
+        );
+    }
+
+    let mut last_error = String::new();
+    for address in candidates {
+        match TcpStream::connect_timeout(&address, Duration::from_secs(2)) {
+            Ok(_) => {
+                return result(
+                    &id,
+                    &title,
+                    "passed",
+                    format!(
+                        "Conexão TCP/443 com {} estabelecida pelo endereço {address}.",
+                        target.host
+                    ),
+                    started,
+                );
+            }
+            Err(error) => last_error = format!("{address}: {error}"),
+        }
+    }
+
+    result(
+        &id,
+        &title,
+        "failed",
+        format!(
+            "Não foi possível estabelecer HTTPS/TCP pela família {} para {}. Última tentativa: {}",
+            family, target.host, last_error
+        ),
+        started,
+    )
+}
+
+fn service_connectivity_checks(target: &ServiceTarget) -> Vec<NetworkCheckResult> {
+    let started = Instant::now();
+    match resolve_host(target.host) {
+        Ok(addresses) => vec![
+            service_family_check(target, &addresses, true),
+            service_family_check(target, &addresses, false),
+        ],
+        Err(error) => {
+            let detail = format!("Não foi possível resolver {}: {error}", target.host);
+            vec![
+                result(
+                    &format!("service_{}_ipv4", target.id),
+                    &format!("{} · IPv4", target.name),
+                    "inconclusive",
+                    detail.clone(),
+                    started,
+                ),
+                result(
+                    &format!("service_{}_ipv6", target.id),
+                    &format!("{} · IPv6", target.name),
+                    "inconclusive",
+                    detail,
+                    started,
+                ),
+            ]
+        }
+    }
+}
+
+fn dns_resolution() -> NetworkCheckResult {
+    let started = Instant::now();
+    match resolve_host("example.com") {
+        Ok(addresses) if !addresses.is_empty() => result(
             "dns",
             "Resolução DNS",
             "passed",
@@ -124,59 +228,24 @@ fn dns_resolution() -> NetworkCheckResult {
                 "example.com foi resolvido pelo resolvedor do Windows: {}.",
                 addresses
                     .iter()
-                    .map(ToString::to_string)
+                    .map(|address| address.ip().to_string())
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
             started,
         ),
-        Ok(Ok(_)) => result(
+        Ok(_) => result(
             "dns",
             "Resolução DNS",
             "failed",
             "A consulta não retornou endereços IP.".to_string(),
             started,
         ),
-        Ok(Err(error)) => result(
+        Err(error) => result(
             "dns",
             "Resolução DNS",
             "failed",
             format!("Falha ao resolver example.com: {error}"),
-            started,
-        ),
-        Err(mpsc::RecvTimeoutError::Timeout) => result(
-            "dns",
-            "Resolução DNS",
-            "inconclusive",
-            "A consulta excedeu o limite de 4 segundos.".to_string(),
-            started,
-        ),
-        Err(error) => result(
-            "dns",
-            "Resolução DNS",
-            "inconclusive",
-            format!("Não foi possível receber o resultado da consulta: {error}"),
-            started,
-        ),
-    }
-}
-
-fn tcp_connectivity(id: &str, title: &str, address: SocketAddr) -> NetworkCheckResult {
-    let started = Instant::now();
-
-    match TcpStream::connect_timeout(&address, Duration::from_secs(3)) {
-        Ok(_) => result(
-            id,
-            title,
-            "passed",
-            format!("Conexão TCP com {address} estabelecida."),
-            started,
-        ),
-        Err(error) => result(
-            id,
-            title,
-            "failed",
-            format!("Não foi possível conectar a {address}: {error}"),
             started,
         ),
     }
@@ -207,7 +276,6 @@ pub fn run_network_diagnostics(adapters: &[NetworkAdapterInfo]) -> NetworkDiagno
         });
 
     let mut checks = Vec::new();
-
     if let Some(gateway) = gateway {
         checks.push(ping_gateway(gateway));
     } else {
@@ -222,16 +290,18 @@ pub fn run_network_diagnostics(adapters: &[NetworkAdapterInfo]) -> NetworkDiagno
 
     checks.push(dns_resolution());
     checks.push(ping_linuxuniverse());
-    checks.push(tcp_connectivity(
-        "internet_cloudflare",
-        "Conectividade externa · Cloudflare",
-        SocketAddr::from(([1, 1, 1, 1], 443)),
-    ));
-    checks.push(tcp_connectivity(
-        "internet_google",
-        "Conectividade externa · Google",
-        SocketAddr::from(([8, 8, 8, 8], 443)),
-    ));
+
+    let services = [
+        ServiceTarget { id: "github", name: "GitHub", host: "github.com" },
+        ServiceTarget { id: "whatsapp", name: "WhatsApp", host: "web.whatsapp.com" },
+        ServiceTarget { id: "google", name: "Google", host: "www.google.com" },
+        ServiceTarget { id: "cloudflare", name: "Cloudflare", host: "www.cloudflare.com" },
+        ServiceTarget { id: "aws", name: "AWS", host: "aws.amazon.com" },
+        ServiceTarget { id: "azure", name: "Microsoft Azure", host: "azure.microsoft.com" },
+    ];
+    for service in &services {
+        checks.extend(service_connectivity_checks(service));
+    }
 
     NetworkDiagnosticsReport {
         checks,
