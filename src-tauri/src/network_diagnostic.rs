@@ -398,7 +398,7 @@ pub fn run_official_service_status_checks() -> Vec<OfficialServiceStatus> {
                 status: "unsupported".to_string(),
                 detail: "O WhatsApp não disponibiliza um painel público oficial de status com feed automatizável para consulta independente.".to_string(),
                 updated_at: None,
-                source_url: target.page_url.to_string(),
+                source_url: String::new(),
             });
         } else {
             workers.push(thread::spawn(move || query_official_service_status(&target)));
