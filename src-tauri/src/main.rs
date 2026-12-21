@@ -3741,6 +3741,15 @@ async fn run_network_diagnostics() -> Result<NetworkDiagnosticsSnapshot, String>
     .map_err(|error| format!("Falha ao aguardar o diagnóstico de rede: {error}"))?
 }
 
+#[tauri::command]
+async fn get_official_service_statuses() -> Result<Vec<network_diagnostic::OfficialServiceStatus>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        Ok(network_diagnostic::run_official_service_status_checks())
+    })
+    .await
+    .map_err(|error| format!("Falha ao aguardar a consulta dos status oficiais: {error}"))?
+}
+
 #[derive(Clone, Serialize)]
 struct TechnicalInventoryStorageSnapshot {
     storage: technical_inventory::CategoryCollection<technical_inventory::StorageCategory>,
@@ -4280,6 +4289,7 @@ fn main() {
             get_technical_inventory_audio_enhancements_snapshot,
             get_technical_inventory_network_snapshot,
             run_network_diagnostics,
+            get_official_service_statuses,
             get_defender_diagnostic_snapshot,
             preview_firewall_folder,
             create_firewall_folder_rules,
