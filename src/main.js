@@ -3520,7 +3520,7 @@ async function runNetworkDiagnostics() {
     const response = await Qboa.runNetworkDiagnostics();
     const report = response?.report;
     const checks = Array.isArray(report?.checks) ? report.checks : [];
-    const labels = { passed: "Conectado", failed: "Falha", inconclusive: "Inconclusivo" };
+    const labels = { passed: "Conectado", failed: "Falha", inconclusive: "Inconclusivo", timeout: "Tempo esgotado" };
     const serviceNames = {
       github: "GitHub",
       whatsapp: "WhatsApp",
@@ -3533,9 +3533,10 @@ async function runNetworkDiagnostics() {
       acc[check.status] = (acc[check.status] || 0) + 1;
       return acc;
     }, {});
+    checks.forEach((check) => appendConsole("Rede · " + check.title + " · " + (labels[check.status] || check.status) + " · " + check.duration_ms + " ms · " + check.detail));
     summary.textContent = checks.length + " verificações · " +
       (counts.passed || 0) + " conectadas · " + (counts.failed || 0) + " falhas · " +
-      (counts.inconclusive || 0) + " inconclusivas · " + (report.duration_ms || 0) + " ms";
+      (counts.inconclusive || 0) + " inconclusivas · " + (counts.timeout || 0) + " tempos esgotados · " + (report.duration_ms || 0) + " ms";
 
     const generalChecks = checks.filter((check) => !check.id?.startsWith("service_"));
     if (generalChecks.length) {
