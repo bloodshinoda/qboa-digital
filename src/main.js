@@ -342,6 +342,10 @@ const Qboa = {
     return invoke("run_network_diagnostics");
   },
 
+  async getOfficialServiceStatuses() {
+    return invoke("get_official_service_statuses");
+  },
+
   async getDefenderDiagnosticSnapshot() {
     return invoke("get_defender_diagnostic_snapshot");
   },
@@ -3614,6 +3618,63 @@ async function runNetworkDiagnostics() {
     });
     technicalLog.append(logSummary, logList);
     results.appendChild(technicalLog);
+
+    const officialStatuses = await Qboa.getOfficialServiceStatuses();
+    const officialSection = document.createElement("section");
+    officialSection.className = "network-official-status";
+    const officialHeading = document.createElement("h3");
+    officialHeading.textContent = "Status oficial dos serviços";
+    const officialIntro = document.createElement("p");
+    officialIntro.textContent = "Informações publicadas pelos próprios provedores. Este resultado é independente dos testes de acesso local por IPv4 e IPv6.";
+    officialSection.append(officialHeading, officialIntro);
+    const officialGrid = document.createElement("div");
+    officialGrid.className = "network-service-grid network-official-grid";
+    const officialLabels = {
+      operational: "Sem incidentes ativos reportados",
+      degraded: "Degradação reportada",
+      outage: "Indisponibilidade reportada",
+      inconclusive: "Não foi possível confirmar",
+      unsupported: "Sem feed público automatizável"
+    };
+    const visualStatuses = {
+      operational: "passed",
+      degraded: "timeout",
+      outage: "failed",
+      inconclusive: "inconclusive",
+      unsupported: "inconclusive"
+    };
+    (Array.isArray(officialStatuses) ? officialStatuses : []).forEach((item) => {
+      const card = document.createElement("article");
+      card.className = "network-service-card network-official-card";
+      const heading = document.createElement("strong");
+      heading.textContent = item.name;
+      const row = document.createElement("div");
+      row.className = "network-service-family";
+      row.dataset.status = visualStatuses[item.status] || "inconclusive";
+      const dot = document.createElement("span");
+      dot.className = "network-status-dot";
+      dot.setAttribute("aria-hidden", "true");
+      const state = document.createElement("span");
+      state.className = "network-service-family-state";
+      state.textContent = officialLabels[item.status] || "Estado não identificado";
+      row.append(dot, state);
+      const detail = document.createElement("p");
+      detail.className = "network-official-detail";
+      detail.textContent = item.detail;
+      card.append(heading, row, detail);
+      if (item.updated_at) {
+        const updated = document.createElement("small");
+        updated.textContent = "Atualizado: " + item.updated_at;
+        card.appendChild(updated);
+      }
+      const source = document.createElement("small");
+      source.className = "network-official-source";
+      source.textContent = "Fonte: " + item.source_url;
+      card.appendChild(source);
+      officialGrid.appendChild(card);
+    });
+    if (officialGrid.childElementCount) officialSection.appendChild(officialGrid);
+    results.appendChild(officialSection);
   } catch (error) {
     summary.textContent = "Não foi possível executar os testes de rede.";
     const item = document.createElement("li");
