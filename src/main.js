@@ -3572,13 +3572,14 @@ function openFirewallFolderManager() {
             <input id="firewall-folder-path" type="text" autocomplete="off" spellcheck="false" placeholder="Ex.: C:\\Program Files\\Aplicativo" />
             <button class="secondary-button" id="firewall-folder-browse" type="button">Procurar...</button>
           </div>
-          <label for="firewall-folder-direction">Direção pretendida</label>
-          <select id="firewall-folder-direction">
-            <option value="both">Entrada e saída</option>
-            <option value="in">Somente entrada</option>
-            <option value="out">Somente saída</option>
-          </select>
-          <button class="primary-button" id="firewall-folder-apply" type="button" disabled>Criar regras de bloqueio</button>
+          <div class="firewall-direction-field">
+            <label for="firewall-folder-direction">Direção das regras</label>
+            <select id="firewall-folder-direction">
+              <option value="both">Entrada e saída</option>
+              <option value="in">Somente entrada</option>
+              <option value="out">Somente saída</option>
+            </select>
+          </div>
           <button class="secondary-button" id="firewall-folder-scan" type="button">Localizar executáveis</button>
         </div>
         <div id="firewall-preview-state" class="defender-collection-state qboa-activity-target" data-state="empty" aria-live="polite">
@@ -3587,6 +3588,7 @@ function openFirewallFolderManager() {
         <div id="firewall-preview-results" class="firewall-preview-results" hidden>
           <ul id="firewall-executable-list"></ul>
         </div>
+        <button class="primary-button firewall-apply-button" id="firewall-folder-apply" type="button" disabled>Criar regras de bloqueio</button>
         <p class="defender-note">As regras bloqueiam a comunicação dos executáveis selecionados conforme a direção escolhida. Aplicativos afetados podem perder acesso à rede. O QBoa identifica suas próprias regras pelo grupo “QBoa Digital - Bloqueio por aplicativo”.</p>
       </section>
     </section>`;
