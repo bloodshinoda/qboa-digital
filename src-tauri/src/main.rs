@@ -3601,7 +3601,10 @@ fn apply_firewall_folder_rules(
 ) -> Result<FirewallRuleApplyResult, String> {
     let preview = collect_firewall_folder_preview(folder_path)?;
     if preview.truncated {
-        return Err("A pasta contém mais de 5.000 executáveis. Refine a seleção antes de criar regras.".into());
+        return Err(
+            "A pasta contém mais de 5.000 executáveis. Refine a seleção antes de criar regras."
+                .into(),
+        );
     }
     if preview.executables.is_empty() {
         return Err("Nenhum executável foi encontrado na pasta selecionada.".into());
@@ -3671,9 +3674,9 @@ ConvertTo-Json -InputObject $result -Depth 4 -Compress"#
         ),
     ]);
     command.creation_flags(0x08000000);
-    let output = command
-        .output()
-        .map_err(|error| format!("Não foi possível iniciar o gerenciamento do Firewall: {error}"))?;
+    let output = command.output().map_err(|error| {
+        format!("Não foi possível iniciar o gerenciamento do Firewall: {error}")
+    })?;
     if !output.status.success() {
         return Err(format!(
             "O Windows não conseguiu criar as regras do Firewall: {}{}",
