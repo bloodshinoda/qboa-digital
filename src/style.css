@@ -1917,3 +1917,31 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
   .firewall-folder-fields > #firewall-folder-scan { grid-column:1; width:100%; }
   .firewall-apply-button { width:100%; }
 }
+
+
+/* Resultados compactos de conectividade por serviço e família IP. */
+.network-diagnostics-results { display:grid; gap:12px; }
+.network-general-results { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.network-general-result { display:flex; align-items:flex-start; gap:9px; min-width:0; padding:10px 11px; border:1px solid rgba(255,255,255,.11); border-radius:8px; background:rgba(0,0,0,.12); }
+.network-general-result > div { display:grid; gap:3px; min-width:0; }
+.network-general-result strong { font-size:.8rem; }
+.network-general-result div > span { color:rgba(255,255,255,.78); font-size:.74rem; }
+.network-general-result small { color:rgba(255,255,255,.52); font-size:.68rem; line-height:1.35; overflow-wrap:anywhere; }
+.network-service-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; }
+.network-service-card { display:grid; gap:8px; min-width:0; padding:11px 12px; border:1px solid rgba(255,255,255,.12); border-radius:9px; background:rgba(0,0,0,.13); }
+.network-service-card > strong { padding-bottom:6px; border-bottom:1px solid rgba(255,255,255,.1); font-size:.84rem; }
+.network-service-family { display:grid; grid-template-columns:9px 40px minmax(0,1fr) auto; align-items:center; gap:7px; min-width:0; }
+.network-service-family-label { color:rgba(255,255,255,.58); font-size:.68rem; font-weight:700; }
+.network-service-family-state { font-size:.75rem; font-weight:650; }
+.network-service-family small { color:rgba(255,255,255,.48); font-size:.68rem; font-variant-numeric:tabular-nums; }
+.network-status-dot { display:block; width:8px; height:8px; flex:0 0 8px; border-radius:50%; background:#92999a; box-shadow:0 0 0 2px rgba(255,255,255,.035); }
+[data-status="passed"] > .network-status-dot { background:#43c77b; }
+[data-status="failed"] > .network-status-dot { background:#e45d5d; }
+[data-status="inconclusive"] > .network-status-dot { background:#d6a448; }
+@media (max-width:900px) {
+  .network-service-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .network-general-results { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:560px) {
+  .network-service-grid,.network-general-results { grid-template-columns:minmax(0,1fr); }
+}
