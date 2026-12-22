@@ -426,7 +426,7 @@ Write-Output 'QBOA_PROGRESS|Recuperação local concluída. Políticas corporati
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, ENABLE_SCRIPT};
+    use super::{Command, DIAGNOSTIC_SCRIPT, ENABLE_SCRIPT};
 
     #[test]
     fn diagnostic_snapshot_is_read_only() {
@@ -483,6 +483,29 @@ mod tests {
         assert!(ENABLE_SCRIPT.contains("${taskPath}:"));
         assert!(!ENABLE_SCRIPT.contains("$name:"));
         assert!(!ENABLE_SCRIPT.contains("$taskPath:"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn passive_diagnostic_powershell_script_parses_without_execution() {
+        let parser = "$tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseInput($env:QBOA_TEST_SCRIPT, [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }";
+        let output = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                parser,
+            ])
+            .env("QBOA_TEST_SCRIPT", DIAGNOSTIC_SCRIPT)
+            .output()
+            .expect("PowerShell deve estar disponível no runner Windows.");
+        assert!(
+            output.status.success(),
+            "O script passivo do Windows Update contém erro de sintaxe: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     #[cfg(windows)]
