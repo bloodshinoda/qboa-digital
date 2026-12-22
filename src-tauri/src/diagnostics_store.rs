@@ -205,25 +205,40 @@ fn validate_report(report: &StoredDiagnosticReport) -> Result<(), String> {
     }
     let valid_text = |value: &str| value.len() <= MAX_TEXT_BYTES;
     for result in &report.results {
-        if result.evidence.len() > 256 || result.source.len() > 64
-            || result.evidence.iter().chain(result.source.iter()).any(|value| !valid_text(value))
+        if result.evidence.len() > 256
+            || result.source.len() > 64
+            || result
+                .evidence
+                .iter()
+                .chain(result.source.iter())
+                .any(|value| !valid_text(value))
         {
             return Err("O laudo contém evidências ou fontes acima dos limites permitidos.".into());
         }
     }
     for check in &report.checks {
         if !valid_text(&check.name) || !valid_text(&check.evidence) || !valid_text(&check.source) {
-            return Err("O laudo contém uma verificação com texto acima do limite permitido.".into());
+            return Err(
+                "O laudo contém uma verificação com texto acima do limite permitido.".into(),
+            );
         }
     }
     for issue in &report.issues {
-        if issue.severity.trim().is_empty() || issue.component.trim().is_empty()
+        if issue.severity.trim().is_empty()
+            || issue.component.trim().is_empty()
             || issue.code.trim().is_empty()
-            || !valid_text(&issue.severity) || !valid_text(&issue.component)
-            || !valid_text(&issue.code) || !valid_text(&issue.message)
-            || issue.occurred_at.as_deref().is_some_and(|value| !valid_text(value))
+            || !valid_text(&issue.severity)
+            || !valid_text(&issue.component)
+            || !valid_text(&issue.code)
+            || !valid_text(&issue.message)
+            || issue
+                .occurred_at
+                .as_deref()
+                .is_some_and(|value| !valid_text(value))
         {
-            return Err("O laudo contém uma ocorrência inválida ou acima dos limites permitidos.".into());
+            return Err(
+                "O laudo contém uma ocorrência inválida ou acima dos limites permitidos.".into(),
+            );
         }
     }
     for value in [
@@ -232,9 +247,14 @@ fn validate_report(report: &StoredDiagnosticReport) -> Result<(), String> {
         report.system.os_build.as_deref(),
         report.system.os_edition.as_deref(),
         report.system.architecture.as_deref(),
-    ].into_iter().flatten() {
+    ]
+    .into_iter()
+    .flatten()
+    {
         if !valid_text(value) {
-            return Err("O laudo contém identificação do sistema acima do limite permitido.".into());
+            return Err(
+                "O laudo contém identificação do sistema acima do limite permitido.".into(),
+            );
         }
     }
     Ok(())
