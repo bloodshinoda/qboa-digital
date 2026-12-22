@@ -1,4 +1,4 @@
-use crate::diagnostics::{DiagnosticMode, DiagnosticResult};
+use crate::diagnostics::{DiagnosticMode, DiagnosticResult, DiagnosticStatus};
 use crate::diagnostics_store::{
     self, DiagnosticIssue, DiagnosticSystem, ExecutionStatus, StoredDiagnosticReport,
 };
@@ -48,12 +48,13 @@ pub(crate) fn update_complete_diagnostic_report(
         return Err("O laudo informado não é de um diagnóstico completo.".into());
     }
 
-    report.results = results;
-    report.issues = issues;
-    if let Some(system) = system {
-        report.system = system;
+    if results.len() > 128 {
+        return Err("O laudo excede o limite de categorias de resultado.".into());
     }
-    report.execution_status = match execution_status.as_str() {
+    if issues.len() > 2048 {
+        return Err("O laudo excede o limite de ocorrências registradas.".into());
+    }
+    let requested_status = match execution_status.as_str() {
         "running" => ExecutionStatus::Running,
         "completed" => ExecutionStatus::Completed,
         "partial" => ExecutionStatus::Partial,
@@ -61,6 +62,25 @@ pub(crate) fn update_complete_diagnostic_report(
         "failed" => ExecutionStatus::Failed,
         _ => return Err("Estado de execução do laudo inválido.".into()),
     };
+    // O cliente não pode declarar sucesso quando nenhuma categoria foi produzida
+    // ou quando uma das etapas previstas terminou sem dados disponíveis.
+    let resolved_status = match requested_status {
+        ExecutionStatus::Completed if results.is_empty() => ExecutionStatus::Failed,
+        ExecutionStatus::Completed
+            if results
+                .iter()
+                .any(|result| result.status == DiagnosticStatus::Indisponivel) =>
+        {
+            ExecutionStatus::Partial
+        }
+        status => status,
+    };
+    report.results = results;
+    report.issues = issues;
+    if let Some(system) = system {
+        report.system = system;
+    }
+    report.execution_status = resolved_status;
     if matches!(&report.execution_status, ExecutionStatus::Running) {
         report.finished_at = None;
         report.duration_ms = None;
