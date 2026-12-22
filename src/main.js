@@ -6298,10 +6298,10 @@ async function runCompleteDiagnostic() {
 
     // Inventário técnico consolidado: reutiliza os coletores nativos já existentes.
     const technicalInventory = await collectCompleteTechnicalInventory(results, issue);
+    updateCompleteDiagnosticProgress(0, 100, "Identificação e inventário técnico processados.");
     setCompleteDiagnosticStage(0, technicalInventory.unavailable ? "warning" : "completed",
       "Inventário técnico: " + (technicalInventory.total - technicalInventory.unavailable) +
       "/" + technicalInventory.total + " coletores disponíveis.");
-    updateCompleteDiagnosticProgress(0, 100, "Identificação e inventário técnico processados.");
     await checkpoint("running");
 
     // Armazenamento: todas as unidades locais elegíveis, sem exibir recomendações.
