@@ -350,9 +350,6 @@ const Qboa = {
     return invoke("run_network_diagnostics");
   },
 
-  async getOfficialServiceStatuses() {
-    return invoke("get_official_service_statuses");
-  },
 
   async getDefenderDiagnosticSnapshot() {
     return invoke("get_defender_diagnostic_snapshot");
@@ -3575,6 +3572,67 @@ async function runNetworkDiagnostics() {
       results.appendChild(general);
     }
 
+    const services = document.createElement("div");
+    services.className = "network-service-grid";
+    Object.entries(serviceNames).forEach(([id, name]) => {
+      const familyChecks = checks.filter((check) =>
+        check.id === "service_" + id + "_ipv4" || check.id === "service_" + id + "_ipv6"
+      );
+      if (!familyChecks.length) return;
+      const card = document.createElement("article");
+      card.className = "network-service-card";
+      const heading = document.createElement("strong");
+      heading.textContent = name;
+      const titleRow = document.createElement("div");
+      titleRow.className = "network-official-title";
+      const brandIcon = document.createElement("img");
+      brandIcon.className = "network-brand-icon";
+      brandIcon.src = officialServiceIconUrls[id] || "";
+      brandIcon.alt = "";
+      brandIcon.setAttribute("aria-hidden", "true");
+      titleRow.append(brandIcon, heading);
+      card.appendChild(titleRow);
+      ["ipv4", "ipv6"].forEach((family) => {
+        const check = familyChecks.find((entry) => entry.id.endsWith("_" + family));
+        if (!check) return;
+        const row = document.createElement("div");
+        row.className = "network-service-family";
+        row.dataset.status = check.status;
+        row.title = check.detail;
+        const dot = document.createElement("span");
+        dot.className = "network-status-dot";
+        dot.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.className = "network-service-family-label";
+        label.textContent = family.toUpperCase();
+        const state = document.createElement("span");
+        state.className = "network-service-family-state";
+        state.textContent = labels[check.status] || "Desconhecido";
+        const duration = document.createElement("small");
+        duration.textContent = check.duration_ms + " ms";
+        row.append(dot, label, state, duration);
+        card.appendChild(row);
+      });
+      services.appendChild(card);
+    });
+    if (services.childElementCount) results.appendChild(services);
+
+    const technicalLog = document.createElement("details");
+    technicalLog.className = "network-technical-log";
+    const logSummary = document.createElement("summary");
+    logSummary.textContent = "Detalhes técnicos das tentativas";
+    const logList = document.createElement("ul");
+    checks.forEach((check) => {
+      const entry = document.createElement("li");
+      const heading = document.createElement("strong");
+      heading.textContent = check.title + " · " + (labels[check.status] || check.status) + " · " + check.duration_ms + " ms";
+      const detail = document.createElement("p");
+      detail.textContent = check.detail;
+      entry.append(heading, detail);
+      logList.appendChild(entry);
+    });
+    technicalLog.append(logSummary, logList);
+    results.appendChild(technicalLog);
 
   } catch (error) {
     summary.textContent = "Não foi possível executar os testes de rede.";
