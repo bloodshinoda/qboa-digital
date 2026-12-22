@@ -62,19 +62,7 @@ pub(crate) fn update_complete_diagnostic_report(
         "failed" => ExecutionStatus::Failed,
         _ => return Err("Estado de execução do laudo inválido.".into()),
     };
-    // O cliente não pode declarar sucesso quando nenhuma categoria foi produzida
-    // ou quando uma das etapas previstas terminou sem dados disponíveis.
-    let resolved_status = match requested_status {
-        ExecutionStatus::Completed if results.is_empty() => ExecutionStatus::Failed,
-        ExecutionStatus::Completed
-            if results
-                .iter()
-                .any(|result| result.status == DiagnosticStatus::Indisponivel) =>
-        {
-            ExecutionStatus::Partial
-        }
-        status => status,
-    };
+    let resolved_status = resolve_execution_status(requested_status, &results);
     report.results = results;
     report.issues = issues;
     if let Some(system) = system {
@@ -95,4 +83,77 @@ pub(crate) fn update_complete_diagnostic_report(
         &report,
     )?;
     Ok(report)
+}
+
+
+fn resolve_execution_status(
+    requested: ExecutionStatus,
+    results: &[DiagnosticResult],
+) -> ExecutionStatus {
+    // O cliente não pode declarar sucesso quando nenhuma categoria foi produzida
+    // ou quando uma das etapas previstas terminou sem dados disponíveis.
+    match requested {
+        ExecutionStatus::Completed if results.is_empty() => ExecutionStatus::Failed,
+        ExecutionStatus::Completed
+            if results
+                .iter()
+                .any(|result| result.status == DiagnosticStatus::Indisponivel) =>
+        {
+            ExecutionStatus::Partial
+        }
+        status => status,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagnostics::DiagnosticCategory;
+
+    fn result(status: DiagnosticStatus) -> DiagnosticResult {
+        DiagnosticResult {
+            category: DiagnosticCategory::Sistema,
+            status,
+            evidence: vec!["resultado de teste".into()],
+            source: vec!["teste".into()],
+        }
+    }
+
+    #[test]
+    fn completed_report_is_downgraded_when_a_required_result_is_unavailable() {
+        assert!(matches!(
+            resolve_execution_status(
+                ExecutionStatus::Completed,
+                &[result(DiagnosticStatus::Informativo), result(DiagnosticStatus::Indisponivel)]
+            ),
+            ExecutionStatus::Partial
+        ));
+    }
+
+    #[test]
+    fn empty_completed_report_is_failed() {
+        assert!(matches!(
+            resolve_execution_status(ExecutionStatus::Completed, &[]),
+            ExecutionStatus::Failed
+        ));
+    }
+
+    #[test]
+    fn completed_report_with_available_results_stays_completed() {
+        assert!(matches!(
+            resolve_execution_status(
+                ExecutionStatus::Completed,
+                &[result(DiagnosticStatus::Informativo), result(DiagnosticStatus::Falha)]
+            ),
+            ExecutionStatus::Completed
+        ));
+    }
+
+    #[test]
+    fn cancellation_is_not_reclassified() {
+        assert!(matches!(
+            resolve_execution_status(ExecutionStatus::Cancelled, &[result(DiagnosticStatus::Indisponivel)]),
+            ExecutionStatus::Cancelled
+        ));
+    }
 }
