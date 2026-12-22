@@ -1994,7 +1994,10 @@ function diagnosticCategoryLabel(category) {
     processador: "Processador",
     monitores: "Monitores",
     audio_perifericos: "Áudio e periféricos",
-    rede: "Rede"
+    rede: "Rede",
+    seguranca: "Segurança",
+    windows_update: "Windows Update",
+    servicos: "Serviços do Windows"
   }[category] || category;
 }
 
@@ -6182,6 +6185,137 @@ async function collectCompleteTechnicalInventory(results, issue) {
   return { unavailable, total: collectors.length };
 }
 
+async function collectCompleteOperationalChecks(results, issue) {
+  let unavailable = 0;
+
+  try {
+    const response = await Qboa.runNetworkDiagnostics();
+    const report = response?.report;
+    const checks = Array.isArray(report?.checks) ? report.checks : [];
+    if (!checks.length) {
+      unavailable++;
+      addCompleteDiagnosticResult(results, "rede", "indisponivel",
+        ["Os testes de conectividade não retornaram verificações."], ["QBoa Network Diagnostics"]);
+    } else {
+      const counts = checks.reduce((acc, check) => {
+        acc[check.status] = (acc[check.status] || 0) + 1;
+        return acc;
+      }, {});
+      const attention = (counts.failed || 0) + (counts.timeout || 0) + (counts.inconclusive || 0) > 0;
+      const evidence = [
+        checks.length + " verificações de conectividade · " +
+          (counts.passed || 0) + " conectadas · " + (counts.failed || 0) + " falhas · " +
+          (counts.timeout || 0) + " tempos esgotados · " + (counts.inconclusive || 0) + " inconclusivas.",
+        "Duração total: " + Number(report.duration_ms || 0).toLocaleString("pt-BR") + " ms."
+      ];
+      checks.slice(0, 24).forEach((check) => {
+        evidence.push(String(check.title || check.id || "Verificação") + ": " +
+          String(check.status || "estado desconhecido") + " · " +
+          String(check.detail || "Sem detalhe adicional.").slice(0, 400));
+      });
+      addCompleteDiagnosticResult(results, "rede", attention ? "atencao" : "informativo",
+        evidence, ["QBoa Network Diagnostics · conectividade IPv4/IPv6"]);
+      if (attention) issue("warning", "rede", "network_connectivity_attention",
+        "Uma ou mais verificações de conectividade falharam, expiraram ou foram inconclusivas.");
+    }
+  } catch (error) {
+    unavailable++;
+    addCompleteDiagnosticResult(results, "rede", "indisponivel",
+      ["Não foi possível executar os testes de conectividade: " + String(error).slice(0, 700)],
+      ["QBoa Network Diagnostics"]);
+    issue("warning", "rede", "network_diagnostics_unavailable", String(error).slice(0, 700));
+  }
+
+  try {
+    const snapshot = await Qboa.getDefenderDiagnosticSnapshot();
+    const report = snapshot?.report;
+    const assessment = report?.assessment;
+    if (!assessment || typeof assessment !== "object") {
+      unavailable++;
+      addCompleteDiagnosticResult(results, "seguranca", "indisponivel",
+        ["O Microsoft Defender não forneceu uma avaliação estruturada."], ["Microsoft Defender"]);
+    } else {
+      const active = Number(assessment.active_threat_count || 0);
+      const pending = Number(assessment.unresolved_detection_count || 0);
+      const inconclusive = Number(assessment.inconclusive_remediation_count || 0);
+      const protection = String(assessment.protection_state || "desconhecida");
+      const errors = Array.isArray(report.errors) ? report.errors : [];
+      const attention = assessment.attention_required === true || active > 0 || pending > 0 ||
+        inconclusive > 0 || protection !== "protected" || errors.length > 0;
+      const evidence = [
+        "Proteção: " + protection + ".",
+        active + " ameaça(s) ativa(s) · " + pending + " detecção(ões) pendente(s) · " +
+          inconclusive + " remediação(ões) inconclusiva(s).",
+        "Histórico consultado: " + Number(assessment.history_returned_count || 0) + "/" +
+          Number(assessment.history_total_count || 0) + " registro(s)."
+      ];
+      errors.slice(0, 6).forEach((message) => evidence.push("Ressalva na consulta: " + String(message).slice(0, 400)));
+      addCompleteDiagnosticResult(results, "seguranca", attention ? "atencao" : "informativo",
+        evidence, ["Microsoft Defender · estado de proteção e histórico de detecções"]);
+      if (attention) issue("warning", "seguranca", "defender_attention_required",
+        "A avaliação do Microsoft Defender requer atenção ou contém consultas inconclusivas.");
+    }
+  } catch (error) {
+    unavailable++;
+    addCompleteDiagnosticResult(results, "seguranca", "indisponivel",
+      ["Não foi possível consultar o Microsoft Defender: " + String(error).slice(0, 700)],
+      ["Microsoft Defender"]);
+    issue("warning", "seguranca", "defender_diagnostics_unavailable", String(error).slice(0, 700));
+  }
+
+  try {
+    const services = await Qboa.listWindowsServices();
+    if (!Array.isArray(services) || !services.length) {
+      unavailable++;
+      addCompleteDiagnosticResult(results, "servicos", "indisponivel",
+        ["A enumeração de serviços não retornou registros."], ["Gerenciador de Serviços do Windows"]);
+      addCompleteDiagnosticResult(results, "windows_update", "indisponivel",
+        ["Não foi possível verificar passivamente os serviços relacionados ao Windows Update."],
+        ["Gerenciador de Serviços do Windows"]);
+    } else {
+      const running = services.filter((service) => String(service.status || "").toLowerCase() === "running").length;
+      const stopped = services.filter((service) => String(service.status || "").toLowerCase() === "stopped").length;
+      const unknown = services.length - running - stopped;
+      addCompleteDiagnosticResult(results, "servicos", "informativo", [
+        services.length + " serviço(s) enumerado(s) · " + running + " em execução · " +
+          stopped + " parados · " + unknown + " em estado diferente ou desconhecido.",
+        "A enumeração é informativa; serviços parados não são classificados automaticamente como defeito."
+      ], ["Service Control Manager · inventário de serviços"]);
+      const updateNames = new Set(["wuauserv", "bits", "usosvc", "waasmedicsvc", "dosvc"]);
+      const updateServices = services.filter((service) => updateNames.has(String(service.name || "").toLowerCase()));
+      if (!updateServices.length) {
+        unavailable++;
+        addCompleteDiagnosticResult(results, "windows_update", "indisponivel",
+          ["Nenhum dos serviços relacionados ao Windows Update foi enumerado."],
+          ["Service Control Manager"]);
+      } else {
+        const evidence = [
+          updateServices.length + " serviço(s) relacionado(s) ao Windows Update identificado(s).",
+          "Consulta passiva: não executa reparos nem confirma a existência de atualizações pendentes."
+        ];
+        updateServices.forEach((service) => evidence.push(
+          String(service.display_name || service.name) + ": " +
+          String(service.status || "estado desconhecido") + " · inicialização " +
+          String(service.start_type || "desconhecida") + "."
+        ));
+        addCompleteDiagnosticResult(results, "windows_update", "informativo",
+          evidence, ["Service Control Manager · serviços do Windows Update"]);
+      }
+    }
+  } catch (error) {
+    unavailable++;
+    addCompleteDiagnosticResult(results, "servicos", "indisponivel",
+      ["Não foi possível enumerar os serviços do Windows: " + String(error).slice(0, 700)],
+      ["Service Control Manager"]);
+    addCompleteDiagnosticResult(results, "windows_update", "indisponivel",
+      ["Não foi possível verificar os serviços relacionados ao Windows Update."],
+      ["Service Control Manager"]);
+    issue("warning", "servicos", "service_inventory_unavailable", String(error).slice(0, 700));
+  }
+
+  return { unavailable };
+}
+
 async function waitForCompleteDiagnosticSession(kind, initial, getSession, progressIndex) {
   const cancelMethods = {
     memory: (id) => Qboa.cancelMemoryTest(id),
@@ -6298,10 +6432,13 @@ async function runCompleteDiagnostic() {
 
     // Inventário técnico consolidado: reutiliza os coletores nativos já existentes.
     const technicalInventory = await collectCompleteTechnicalInventory(results, issue);
-    updateCompleteDiagnosticProgress(0, 100, "Identificação e inventário técnico processados.");
-    setCompleteDiagnosticStage(0, technicalInventory.unavailable ? "warning" : "completed",
+    updateCompleteDiagnosticProgress(0, 91, "Executando verificações passivas de rede, segurança e serviços.");
+    const operationalChecks = await collectCompleteOperationalChecks(results, issue);
+    const unavailableInitialChecks = technicalInventory.unavailable + operationalChecks.unavailable;
+    updateCompleteDiagnosticProgress(0, 100, "Identificação, inventário e verificações iniciais processados.");
+    setCompleteDiagnosticStage(0, unavailableInitialChecks ? "warning" : "completed",
       "Inventário técnico: " + (technicalInventory.total - technicalInventory.unavailable) +
-      "/" + technicalInventory.total + " coletores disponíveis.");
+      "/" + technicalInventory.total + " coletores disponíveis · verificações operacionais concluídas.");
     await checkpoint("running");
 
     // Armazenamento: todas as unidades locais elegíveis, sem exibir recomendações.
