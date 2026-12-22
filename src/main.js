@@ -1,5 +1,13 @@
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
+const officialServiceIconUrls = {
+  github: new URL("./github.svg", import.meta.url).href,
+  whatsapp: new URL("./whatsapp.svg", import.meta.url).href,
+  google: new URL("./google.svg", import.meta.url).href,
+  cloudflare: new URL("./cloudflare.svg", import.meta.url).href,
+  aws: new URL("./aws.svg", import.meta.url).href,
+  azure: new URL("./azure.svg", import.meta.url).href
+};
 
 let structure = null;
 let activeSection = "limpeza";
@@ -3650,17 +3658,11 @@ async function runNetworkDiagnostics() {
       heading.textContent = item.name;
       const titleRow = document.createElement("div");
       titleRow.className = "network-official-title";
-      const brandIcon = document.createElement("span");
-      brandIcon.className = "network-brand-icon network-brand-" + item.id;
+      const brandIcon = document.createElement("img");
+      brandIcon.className = "network-brand-icon";
+      brandIcon.src = officialServiceIconUrls[item.id] || "";
+      brandIcon.alt = "";
       brandIcon.setAttribute("aria-hidden", "true");
-      brandIcon.textContent = ({
-        github: "GH",
-        whatsapp: "WA",
-        google: "G",
-        cloudflare: "CF",
-        aws: "aws",
-        azure: "A"
-      })[item.id] || item.name.slice(0, 2).toUpperCase();
       titleRow.append(brandIcon, heading);
       const row = document.createElement("div");
       row.className = "network-service-family";
