@@ -1957,3 +1957,8 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 .network-official-source { color:rgba(255,255,255,.42); font-size:.64rem; overflow-wrap:anywhere; }
 .network-official-card > small { line-height:1.35; }
 
+
+.network-service-official { margin-top:3px; padding-top:7px; border-top:1px solid rgba(255,255,255,.08); }
+.network-official-meta { color:rgba(255,255,255,.42); font-size:.64rem; line-height:1.35; }
+.network-official-source { display:inline-block; width:fit-content; color:var(--accent, #8ab4f8); font-size:.68rem; text-decoration:none; }
+.network-official-source:hover { text-decoration:underline; }
