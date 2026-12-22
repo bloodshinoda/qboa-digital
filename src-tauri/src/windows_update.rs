@@ -23,6 +23,120 @@ pub(crate) fn cancel() -> Result<(), String> {
         .map_err(|error| format!("Não foi possível solicitar o cancelamento: {error}"))
 }
 
+#[cfg(any(windows, test))]
+const DIAGNOSTIC_SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+[Console]::OutputEncoding = $utf8
+$OutputEncoding = $utf8
+$errors = [System.Collections.Generic.List[string]]::new()
+$services = [System.Collections.Generic.List[object]]::new()
+foreach ($name in @('wuauserv', 'BITS', 'CryptSvc', 'UsoSvc', 'DoSvc', 'WaaSMedicSvc', 'InstallService')) {
+  try {
+    $service = Get-CimInstance -ClassName Win32_Service -Filter "Name='$name'" -ErrorAction Stop
+    if ($service) {
+      $services.Add([pscustomobject]@{
+        name = [string]$service.Name
+        display_name = [string]$service.DisplayName
+        state = [string]$service.State
+        start_mode = [string]$service.StartMode
+      })
+    }
+  } catch {
+    $errors.Add("Serviço $name: $($_.Exception.Message)")
+  }
+}
+$policies = [System.Collections.Generic.List[object]]::new()
+$policyTargets = @(
+  @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'; Names = @('DisableWindowsUpdateAccess', 'SetDisableUXWUAccess') },
+  @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'; Names = @('NoAutoUpdate') }
+)
+foreach ($target in $policyTargets) {
+  foreach ($name in $target.Names) {
+    try {
+      if (Test-Path -LiteralPath $target.Path) {
+        $item = Get-ItemProperty -LiteralPath $target.Path -Name $name -ErrorAction SilentlyContinue
+        if ($null -ne $item -and $null -ne $item.$name) {
+          $policies.Add([pscustomobject]@{
+            path = $target.Path
+            name = $name
+            value = $item.$name
+          })
+        }
+      }
+    } catch {
+      $errors.Add("Política $name: $($_.Exception.Message)")
+    }
+  }
+}
+$taskCount = 0
+$disabledTaskCount = 0
+foreach ($taskPath in @('\Microsoft\Windows\WindowsUpdate\', '\Microsoft\Windows\UpdateOrchestrator\')) {
+  try {
+    $tasks = @(Get-ScheduledTask -TaskPath $taskPath -ErrorAction SilentlyContinue)
+    $taskCount += $tasks.Count
+    $disabledTaskCount += @($tasks | Where-Object { -not $_.Settings.Enabled }).Count
+  } catch {
+    $errors.Add("Tarefas $taskPath: $($_.Exception.Message)")
+  }
+}
+$rebootPending = $false
+foreach ($path in @(
+  'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired',
+  'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
+)) {
+  if (Test-Path -LiteralPath $path) { $rebootPending = $true }
+}
+try {
+  $rename = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue
+  if ($rename -and $rename.PendingFileRenameOperations) { $rebootPending = $true }
+} catch {
+  $errors.Add("Estado de reinicialização: $($_.Exception.Message)")
+}
+[pscustomobject]@{
+  services = @($services)
+  policies = @($policies)
+  scheduled_task_count = $taskCount
+  disabled_scheduled_task_count = $disabledTaskCount
+  reboot_pending = $rebootPending
+  errors = @($errors)
+} | ConvertTo-Json -Compress -Depth 5
+"#;
+
+pub(crate) fn diagnostic_snapshot() -> Result<serde_json::Value, String> {
+    #[cfg(not(windows))]
+    {
+        Err("O diagnóstico do Windows Update só está disponível no Windows.".into())
+    }
+
+    #[cfg(windows)]
+    {
+        let output = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                DIAGNOSTIC_SCRIPT,
+            ])
+            .creation_flags(0x08000000)
+            .output()
+            .map_err(|error| format!("Não foi possível consultar o Windows Update: {error}"))?;
+        if !output.status.success() {
+            let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(if detail.is_empty() {
+                "A consulta passiva do Windows Update falhou.".into()
+            } else {
+                detail
+            });
+        }
+        serde_json::from_slice(&output.stdout)
+            .map_err(|error| format!("Resposta do diagnóstico do Windows Update inválida: {error}"))
+    }
+}
+
 pub(crate) fn repair(app: AppHandle) -> Result<String, String> {
     #[cfg(not(windows))]
     {
@@ -313,6 +427,30 @@ Write-Output 'QBOA_PROGRESS|Recuperação local concluída. Políticas corporati
 #[cfg(test)]
 mod tests {
     use super::{Command, ENABLE_SCRIPT};
+
+    #[test]
+    fn diagnostic_snapshot_is_read_only() {
+        for command in [
+            "Get-CimInstance",
+            "Get-ItemProperty",
+            "Get-ScheduledTask",
+            "PendingFileRenameOperations",
+        ] {
+            assert!(super::DIAGNOSTIC_SCRIPT.contains(command));
+        }
+        for command in [
+            "Set-Service",
+            "Start-Service",
+            "Stop-Service",
+            "Remove-Item",
+            "New-ItemProperty",
+            "Set-ItemProperty",
+            "Enable-ScheduledTask",
+            "Disable-ScheduledTask",
+        ] {
+            assert!(!super::DIAGNOSTIC_SCRIPT.contains(command));
+        }
+    }
 
     #[test]
     fn repair_removes_only_known_local_blocking_policy_values() {
