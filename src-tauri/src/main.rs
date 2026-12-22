@@ -3742,7 +3742,8 @@ async fn run_network_diagnostics() -> Result<NetworkDiagnosticsSnapshot, String>
 }
 
 #[tauri::command]
-async fn get_official_service_statuses() -> Result<Vec<network_diagnostic::OfficialServiceStatus>, String> {
+async fn get_official_service_statuses(
+) -> Result<Vec<network_diagnostic::OfficialServiceStatus>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         Ok(network_diagnostic::run_official_service_status_checks())
     })
