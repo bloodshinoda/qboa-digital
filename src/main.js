@@ -3648,6 +3648,20 @@ async function runNetworkDiagnostics() {
       card.className = "network-service-card network-official-card";
       const heading = document.createElement("strong");
       heading.textContent = item.name;
+      const titleRow = document.createElement("div");
+      titleRow.className = "network-official-title";
+      const brandIcon = document.createElement("span");
+      brandIcon.className = "network-brand-icon network-brand-" + item.id;
+      brandIcon.setAttribute("aria-hidden", "true");
+      brandIcon.textContent = ({
+        github: "GH",
+        whatsapp: "WA",
+        google: "G",
+        cloudflare: "CF",
+        aws: "aws",
+        azure: "A"
+      })[item.id] || item.name.slice(0, 2).toUpperCase();
+      titleRow.append(brandIcon, heading);
       const row = document.createElement("div");
       row.className = "network-service-family";
       row.dataset.status = visualStatuses[item.status] || "inconclusive";
@@ -3661,7 +3675,7 @@ async function runNetworkDiagnostics() {
       const detail = document.createElement("p");
       detail.className = "network-official-detail";
       detail.textContent = item.detail;
-      card.append(heading, row, detail);
+      card.append(titleRow, row, detail);
       if (item.updated_at) {
         const updated = document.createElement("small");
         updated.textContent = "Atualizado: " + item.updated_at;
