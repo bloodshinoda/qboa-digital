@@ -4009,6 +4009,8 @@ async function loadDefenderDiagnosticSnapshot() {
   content.hidden = true;
   summary.textContent = "Consulta em andamento…";
   setDiagnosticActivity("run:defender", true);
+  if (completeDiagnosticCancelRequested) return { unavailable };
+
   try {
     const snapshot = await Qboa.getDefenderDiagnosticSnapshot();
     renderDefenderSnapshot(snapshot);
@@ -6158,6 +6160,12 @@ async function collectCompleteTechnicalInventory(results, issue) {
   let unavailable = 0;
   for (let index = 0; index < collectors.length; index++) {
     const collector = collectors[index];
+    if (completeDiagnosticCancelRequested) {
+      addCompleteDiagnosticResult(results, collector.category, "indisponivel",
+        [collector.label + ": não executado porque o cancelamento foi solicitado."],
+        ["Inventário Técnico QBoa"]);
+      continue;
+    }
     updateCompleteDiagnosticProgress(0, 8 + (index / collectors.length) * 84,
       "Inventário técnico · " + collector.label + " (" + (index + 1) + "/" + collectors.length + ").");
     try {
@@ -6191,6 +6199,7 @@ async function collectCompleteTechnicalInventory(results, issue) {
 
 async function collectCompleteOperationalChecks(results, issue) {
   let unavailable = 0;
+  if (completeDiagnosticCancelRequested) return { unavailable };
 
   try {
     const response = await Qboa.runNetworkDiagnostics();
@@ -6250,8 +6259,9 @@ async function collectCompleteOperationalChecks(results, issue) {
         "Proteção: " + protection + ".",
         active + " ameaça(s) ativa(s) · " + pending + " detecção(ões) pendente(s) · " +
           inconclusive + " remediação(ões) inconclusiva(s).",
-        "Histórico consultado: " + Number(assessment.history_returned_count || 0) + "/" +
-          Number(assessment.history_total_count || 0) + " registro(s)."
+        "Histórico consultado: " +
+          Number(assessment.history_returned_count ?? report.history_returned_count ?? 0) + "/" +
+          Number(assessment.history_total_count ?? report.history_total_count ?? 0) + " registro(s)."
       ];
       errors.slice(0, 6).forEach((message) => evidence.push("Ressalva na consulta: " + String(message).slice(0, 400)));
       addCompleteDiagnosticResult(results, "seguranca", attention ? "atencao" : "informativo",
@@ -6266,6 +6276,8 @@ async function collectCompleteOperationalChecks(results, issue) {
       ["Microsoft Defender"]);
     issue("warning", "seguranca", "defender_diagnostics_unavailable", String(error).slice(0, 700));
   }
+
+  if (completeDiagnosticCancelRequested) return { unavailable };
 
   try {
     const services = await Qboa.listWindowsServices();
@@ -6290,6 +6302,8 @@ async function collectCompleteOperationalChecks(results, issue) {
       ["Service Control Manager"]);
     issue("warning", "servicos", "service_inventory_unavailable", String(error).slice(0, 700));
   }
+
+  if (completeDiagnosticCancelRequested) return { unavailable };
 
   try {
     const snapshot = await Qboa.getWindowsUpdateDiagnosticSnapshot();
@@ -6407,7 +6421,7 @@ async function runCompleteDiagnostic() {
     return;
   }
   const confirmed = await askConfirmation(
-    "O diagnóstico completo executa medições em todas as unidades de armazenamento, um teste padrão de RAM e testes de carga de CPU e GPU. Os testes de CPU e GPU duram 5 minutos cada; o tempo total depende da quantidade e velocidade dos discos e do hardware. Durante os testes de carga, o computador pode ficar mais lento. A temperatura é monitorada e os testes são interrompidos pelos limites de segurança do QBoa. Deseja iniciar?",
+    "O diagnóstico completo inventaria o sistema e o hardware, consulta conectividade IPv4/IPv6, Microsoft Defender, serviços e Windows Update em modo somente leitura, mede as unidades de armazenamento, executa um teste padrão de RAM e testes de carga de CPU e GPU. Os testes de CPU e GPU duram 5 minutos cada; o tempo total depende da quantidade e velocidade dos discos e do hardware. Durante os testes de carga, o computador pode ficar mais lento. A temperatura é monitorada e os testes são interrompidos pelos limites de segurança do QBoa. Deseja iniciar?",
     "Diagnóstico completo · operação demorada"
   );
   if (!confirmed) return;
@@ -6467,10 +6481,14 @@ async function runCompleteDiagnostic() {
     updateCompleteDiagnosticProgress(0, 91, "Executando verificações passivas de rede, segurança e serviços.");
     const operationalChecks = await collectCompleteOperationalChecks(results, issue);
     const unavailableInitialChecks = technicalInventory.unavailable + operationalChecks.unavailable;
-    updateCompleteDiagnosticProgress(0, 100, "Identificação, inventário e verificações iniciais processados.");
-    setCompleteDiagnosticStage(0, unavailableInitialChecks ? "warning" : "completed",
-      "Inventário técnico: " + (technicalInventory.total - technicalInventory.unavailable) +
-      "/" + technicalInventory.total + " coletores disponíveis · verificações operacionais concluídas.");
+    updateCompleteDiagnosticProgress(0, 100, completeDiagnosticCancelRequested
+      ? "Coleta inicial interrompida pelo usuário."
+      : "Identificação, inventário e verificações iniciais processados.");
+    setCompleteDiagnosticStage(0, completeDiagnosticCancelRequested ? "skipped" : unavailableInitialChecks ? "warning" : "completed",
+      completeDiagnosticCancelRequested
+        ? "Etapa interrompida por cancelamento."
+        : "Inventário técnico: " + (technicalInventory.total - technicalInventory.unavailable) +
+          "/" + technicalInventory.total + " coletores disponíveis · verificações operacionais concluídas.");
     await checkpoint("running");
 
     // Armazenamento: todas as unidades locais elegíveis, sem exibir recomendações.
