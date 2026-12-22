@@ -6532,6 +6532,7 @@ async function runCompleteDiagnostic() {
   let system = null;
   const results = [];
   const issues = [];
+  let incompleteStages = false;
   completeDiagnosticRunning = true;
   setDiagnosticActivity("complete:diagnostic", true);
   completeDiagnosticCancelRequested = false;
@@ -6659,9 +6660,13 @@ async function runCompleteDiagnostic() {
         }
         (report.warnings || []).forEach((warning) => storageEvidence.push("Aviso: " + warning));
         if (report.execution_status === "completed") storageCompleted++;
-        else storagePartial++;
+        else {
+          storagePartial++;
+          incompleteStages = true;
+        }
       } catch (error) {
         storagePartial++;
+        incompleteStages = true;
         storageEvidence.push(disk.id + ": falha ao executar o teste — " + String(error));
         issue("warning", "storage", "storage_test_failed", disk.id + ": " + String(error));
       }
@@ -6694,6 +6699,7 @@ async function runCompleteDiagnostic() {
         const session = await waitForCompleteDiagnosticSession("memory", initial, () => Qboa.getMemoryTestSession(), 2);
         const report = session?.report;
         if (report) {
+          if (!["passed", "errors_detected"].includes(report.status)) incompleteStages = true;
           const status = completeDiagnosticStatus(report.status);
           const evidence = [
             "Resultado: " + report.status,
@@ -6710,6 +6716,7 @@ async function runCompleteDiagnostic() {
           throw new Error(session?.error || "O motor não retornou um laudo de RAM.");
         }
       } catch (error) {
+        incompleteStages = true;
         addCompleteDiagnosticResult(results, "memoria_ram", "indisponivel", ["Não foi possível concluir o teste de RAM: " + String(error)], ["QBoa Memory Test"]);
         issue("warning", "memory", "memory_test_unavailable", String(error));
         setCompleteDiagnosticStage(2, "warning", "Teste de RAM indisponível.");
@@ -6728,6 +6735,7 @@ async function runCompleteDiagnostic() {
         const session = await waitForCompleteDiagnosticSession("cpu", initial, () => Qboa.getCpuTestSession(), 3);
         const report = session?.report;
         if (report) {
+          if (!["completed", "errors_detected"].includes(report.execution_status)) incompleteStages = true;
           const status = completeDiagnosticStatus(report.execution_status, report.calculation_errors);
           const evidence = [
             "Resultado: " + report.execution_status,
@@ -6744,6 +6752,7 @@ async function runCompleteDiagnostic() {
           throw new Error(session?.error || "O motor não retornou um laudo de CPU.");
         }
       } catch (error) {
+        incompleteStages = true;
         addCompleteDiagnosticResult(results, "processador", "indisponivel", ["Não foi possível concluir o teste de CPU: " + String(error)], ["QBoa CPU Stress Test"]);
         issue("warning", "cpu", "cpu_test_unavailable", String(error));
         setCompleteDiagnosticStage(3, "warning", "Teste de CPU indisponível.");
@@ -6762,6 +6771,7 @@ async function runCompleteDiagnostic() {
         const session = await waitForCompleteDiagnosticSession("gpu", initial, () => Qboa.getGpuTestSession(), 4);
         const report = session?.report;
         if (report) {
+          if (!["completed", "errors_detected"].includes(report.execution_status)) incompleteStages = true;
           const status = completeDiagnosticStatus(report.execution_status, report.validation_errors);
           const evidence = [
             "Resultado: " + report.execution_status,
@@ -6779,6 +6789,7 @@ async function runCompleteDiagnostic() {
           throw new Error(session?.error || "O motor não retornou um laudo de GPU.");
         }
       } catch (error) {
+        incompleteStages = true;
         addCompleteDiagnosticResult(results, "placa_de_video", "indisponivel", ["Não foi possível concluir o teste de GPU: " + String(error)], ["QBoa GPU Stability Test"]);
         issue("warning", "gpu", "gpu_test_unavailable", String(error));
         setCompleteDiagnosticStage(4, "warning", "Teste de GPU indisponível.");
@@ -6794,7 +6805,7 @@ async function runCompleteDiagnostic() {
       ? "cancelled"
       : results.length === 0
         ? "failed"
-        : unavailableResults > 0
+        : unavailableResults > 0 || incompleteStages
           ? "partial"
           : "completed";
     const storedReport = await checkpoint(finalStatus);
