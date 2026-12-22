@@ -1974,3 +1974,69 @@ body:has(.risk-modal:not(.hidden)) .operation-progress {
 .network-official-title { display:flex; align-items:center; gap:9px; min-width:0; }
 .network-brand-icon { display:block; flex:0 0 29px; width:29px; height:29px; object-fit:contain; }
 
+
+
+/* Hierarquia visual do laudo do Diagnóstico Completo. */
+.diagnostic-report-overview {
+  display:grid; gap:13px; padding:17px; border:1px solid rgba(255,255,255,.17);
+  border-radius:11px; background:rgba(0,0,0,.20);
+}
+.diagnostic-report-overview-heading { display:grid; gap:5px; }
+.diagnostic-report-overview-heading strong { font-size:1.05rem; }
+.diagnostic-report-overview-heading small,.diagnostic-report-occurrence-count {
+  color:rgba(255,255,255,.58); font-size:.73rem; line-height:1.4;
+}
+.diagnostic-report-assessment { margin:0; color:rgba(255,255,255,.82); font-size:.87rem; line-height:1.5; }
+.diagnostic-report-metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
+.diagnostic-report-metric {
+  display:grid; gap:3px; min-width:0; padding:10px 11px; border:1px solid rgba(255,255,255,.11);
+  border-radius:8px; background:rgba(255,255,255,.035);
+}
+.diagnostic-report-metric strong { font-size:1.2rem; font-variant-numeric:tabular-nums; }
+.diagnostic-report-metric span { color:rgba(255,255,255,.62); font-size:.69rem; }
+.diagnostic-report-metric[data-status="ok"] strong { color:#8de5ae; }
+.diagnostic-report-metric[data-status="atencao"] strong { color:#f0c879; }
+.diagnostic-report-metric[data-status="falha"] strong { color:#ff9292; }
+.diagnostic-report-metric[data-status="indisponivel"] strong { color:#b7c0c4; }
+.diagnostic-result-item {
+  display:grid; gap:10px; min-width:0; padding:13px 14px;
+  border:1px solid rgba(255,255,255,.13); border-radius:9px; background:rgba(0,0,0,.12);
+}
+.diagnostic-result-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.diagnostic-result-heading > strong { font-size:.91rem; }
+.diagnostic-result-status {
+  flex:0 0 auto; padding:4px 8px; border:1px solid rgba(255,255,255,.15);
+  border-radius:999px; color:rgba(255,255,255,.75); font-size:.68rem; font-weight:750;
+}
+.diagnostic-result-status[data-status="ok"] { color:#9be9b7; border-color:rgba(110,231,160,.3); }
+.diagnostic-result-status[data-status="atencao"] { color:#f2cf8d; border-color:rgba(240,200,121,.32); }
+.diagnostic-result-status[data-status="falha"] { color:#ffaaaa; border-color:rgba(255,120,120,.35); }
+.diagnostic-evidence-preview,.diagnostic-evidence-list {
+  display:grid; gap:5px; margin:0; padding-left:19px;
+  color:rgba(255,255,255,.82); font-size:.8rem; line-height:1.45; overflow-wrap:anywhere;
+}
+.diagnostic-technical-details { padding-top:8px; border-top:1px solid rgba(255,255,255,.09); }
+.diagnostic-technical-details summary,.diagnostic-check-item details summary,
+.diagnostic-issue-item details summary {
+  cursor:pointer; color:rgba(255,255,255,.67); font-size:.73rem; font-weight:700;
+}
+.diagnostic-source { margin:7px 0 0; color:rgba(255,255,255,.48); font-size:.69rem; line-height:1.45; overflow-wrap:anywhere; }
+.diagnostic-report-section { display:grid; gap:10px; padding-top:7px; }
+.diagnostic-report-section > h3 { margin:0; font-size:.92rem; }
+.diagnostic-check-list,.diagnostic-issues-list { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
+.diagnostic-check-item,.diagnostic-issue-item {
+  display:grid; gap:6px; min-width:0; padding:11px 13px;
+  border:1px solid rgba(255,255,255,.11); border-radius:8px; background:rgba(0,0,0,.10);
+}
+.diagnostic-check-item > strong,.diagnostic-issue-item > strong { font-size:.8rem; }
+.diagnostic-check-item > p,.diagnostic-issue-item > p {
+  margin:0; color:rgba(255,255,255,.76); font-size:.78rem; line-height:1.45; overflow-wrap:anywhere;
+}
+.diagnostic-issue-item[data-severity="warning"] { border-left:3px solid #c89b4e; }
+.diagnostic-issue-item[data-severity="error"] { border-left:3px solid #d96b6b; }
+.diagnostic-issue-item[data-severity="info"] { border-left:3px solid #7898b8; }
+@media(max-width:650px) {
+  .diagnostic-report-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .diagnostic-report-metric:last-child { grid-column:1 / -1; }
+  .diagnostic-result-heading { align-items:flex-start; flex-direction:column; gap:6px; }
+}
