@@ -265,7 +265,6 @@ fn dns_resolution() -> NetworkCheckResult {
     }
 }
 
-
 #[derive(Clone, Serialize, serde::Deserialize)]
 pub struct OfficialServiceStatus {
     pub id: String,
@@ -352,21 +351,31 @@ try {{
     );
 
     let output = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script])
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            &script,
+        ])
         .creation_flags(0x08000000)
         .output();
 
     match output {
-        Ok(output) => serde_json::from_slice::<OfficialServiceStatus>(&output.stdout).unwrap_or_else(|error| {
+        Ok(output) => serde_json::from_slice::<OfficialServiceStatus>(&output.stdout)
+            .unwrap_or_else(|error| OfficialServiceStatus {
             OfficialServiceStatus {
                 id: target.id.to_string(),
                 name: target.name.to_string(),
                 status: "inconclusive".to_string(),
-                detail: format!("A resposta da fonte oficial não pôde ser interpretada: {error}. {}", String::from_utf8_lossy(&output.stderr)),
+                detail: format!(
+                    "A resposta da fonte oficial não pôde ser interpretada: {error}. {}",
+                    String::from_utf8_lossy(&output.stderr)
+                ),
                 updated_at: None,
                 source_url: target.page_url.to_string(),
-            }
-        }),
+            }),
         Err(error) => OfficialServiceStatus {
             id: target.id.to_string(),
             name: target.name.to_string(),
@@ -380,12 +389,48 @@ try {{
 
 pub fn run_official_service_status_checks() -> Vec<OfficialServiceStatus> {
     let targets = [
-        OfficialStatusTarget { id: "github", name: "GitHub", endpoint: "https://www.githubstatus.com/api/v2/summary.json", page_url: "https://www.githubstatus.com/", kind: "statuspage" },
-        OfficialStatusTarget { id: "whatsapp", name: "WhatsApp", endpoint: "", page_url: "https://www.whatsapp.com/", kind: "unsupported" },
-        OfficialStatusTarget { id: "google", name: "Google Workspace", endpoint: "https://www.google.com/appsstatus/dashboard/incidents.json", page_url: "https://www.google.com/appsstatus/dashboard/", kind: "google" },
-        OfficialStatusTarget { id: "cloudflare", name: "Cloudflare", endpoint: "https://www.cloudflarestatus.com/api/v2/summary.json", page_url: "https://www.cloudflarestatus.com/", kind: "statuspage" },
-        OfficialStatusTarget { id: "aws", name: "AWS", endpoint: "https://status.aws.amazon.com/rss/all.rss", page_url: "https://health.aws.amazon.com/health/status", kind: "rss" },
-        OfficialStatusTarget { id: "azure", name: "Microsoft Azure", endpoint: "https://azurestatuscdn.azureedge.net/en-us/status/feed/", page_url: "https://status.azure.com/", kind: "rss" },
+        OfficialStatusTarget {
+            id: "github",
+            name: "GitHub",
+            endpoint: "https://www.githubstatus.com/api/v2/summary.json",
+            page_url: "https://www.githubstatus.com/",
+            kind: "statuspage",
+        },
+        OfficialStatusTarget {
+            id: "whatsapp",
+            name: "WhatsApp",
+            endpoint: "",
+            page_url: "https://www.whatsapp.com/",
+            kind: "unsupported",
+        },
+        OfficialStatusTarget {
+            id: "google",
+            name: "Google Workspace",
+            endpoint: "https://www.google.com/appsstatus/dashboard/incidents.json",
+            page_url: "https://www.google.com/appsstatus/dashboard/",
+            kind: "google",
+        },
+        OfficialStatusTarget {
+            id: "cloudflare",
+            name: "Cloudflare",
+            endpoint: "https://www.cloudflarestatus.com/api/v2/summary.json",
+            page_url: "https://www.cloudflarestatus.com/",
+            kind: "statuspage",
+        },
+        OfficialStatusTarget {
+            id: "aws",
+            name: "AWS",
+            endpoint: "https://status.aws.amazon.com/rss/all.rss",
+            page_url: "https://health.aws.amazon.com/health/status",
+            kind: "rss",
+        },
+        OfficialStatusTarget {
+            id: "azure",
+            name: "Microsoft Azure",
+            endpoint: "https://azurestatuscdn.azureedge.net/en-us/status/feed/",
+            page_url: "https://status.azure.com/",
+            kind: "rss",
+        },
     ];
 
     let mut workers = Vec::new();
@@ -401,7 +446,9 @@ pub fn run_official_service_status_checks() -> Vec<OfficialServiceStatus> {
                 source_url: String::new(),
             });
         } else {
-            workers.push(thread::spawn(move || query_official_service_status(&target)));
+            workers.push(thread::spawn(move || {
+                query_official_service_status(&target)
+            }));
         }
     }
     for worker in workers {
@@ -410,7 +457,12 @@ pub fn run_official_service_status_checks() -> Vec<OfficialServiceStatus> {
         }
     }
     let order = ["github", "whatsapp", "google", "cloudflare", "aws", "azure"];
-    results.sort_by_key(|item| order.iter().position(|id| *id == item.id).unwrap_or(usize::MAX));
+    results.sort_by_key(|item| {
+        order
+            .iter()
+            .position(|id| *id == item.id)
+            .unwrap_or(usize::MAX)
+    });
     results
 }
 
