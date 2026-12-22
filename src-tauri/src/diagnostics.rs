@@ -11,10 +11,14 @@ pub(crate) enum DiagnosticMode {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum DiagnosticCategory {
     Sistema,
+    PlacaMaeFirmware,
     Armazenamento,
     MemoriaRam,
     PlacaDeVideo,
     Processador,
+    Monitores,
+    AudioPerifericos,
+    Rede,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
