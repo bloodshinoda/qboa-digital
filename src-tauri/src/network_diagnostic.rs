@@ -365,7 +365,6 @@ try {{
     match output {
         Ok(output) => serde_json::from_slice::<OfficialServiceStatus>(&output.stdout)
             .unwrap_or_else(|error| OfficialServiceStatus {
-            OfficialServiceStatus {
                 id: target.id.to_string(),
                 name: target.name.to_string(),
                 status: "inconclusive".to_string(),
