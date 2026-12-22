@@ -2021,20 +2021,43 @@ function renderDiagnosticReport(report, target = null) {
   const results = Array.isArray(report?.results) ? report.results : [];
   const checks = Array.isArray(report?.checks) ? report.checks : [];
   const issues = Array.isArray(report?.issues) ? report.issues : [];
+  const statusOrder = ["ok", "informativo", "atencao", "falha", "indisponivel"];
+  const counts = results.reduce((acc, result) => {
+    const status = statusOrder.includes(result.status) ? result.status : "indisponivel";
+    acc[status] = (acc[status] || 0) + 1;
+    return acc;
+  }, {});
+
+  const makeDetails = (summaryText, className = "") => {
+    const details = document.createElement("details");
+    details.className = className;
+    const summary = document.createElement("summary");
+    summary.textContent = summaryText;
+    details.appendChild(summary);
+    return details;
+  };
 
   if (!target && report?.execution_status) {
-    const counts = results.reduce((acc, result) => {
-      acc[result.status] = (acc[result.status] || 0) + 1;
-      return acc;
-    }, {});
     const overview = document.createElement("li");
     overview.className = "diagnostic-report-overview";
-    const heading = document.createElement("strong");
-    heading.textContent = (report.mode === "complete" ? "Diagnóstico completo" : "Diagnóstico rápido") +
+    const header = document.createElement("div");
+    header.className = "diagnostic-report-overview-heading";
+    const title = document.createElement("strong");
+    title.textContent = (report.mode === "complete" ? "Diagnóstico completo" : "Diagnóstico rápido") +
       " · " + diagnosticExecutionLabel(report.execution_status);
+    const metadata = document.createElement("small");
+    const started = report.started_at ? new Date(report.started_at) : null;
+    const dateLabel = started && !Number.isNaN(started.valueOf()) ? started.toLocaleString("pt-BR") : "Data indisponível";
+    const duration = report.duration_ms == null
+      ? "Duração não registrada"
+      : (Number(report.duration_ms) / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " s";
+    metadata.textContent = [dateLabel, duration, report.app_version ? "QBoa " + report.app_version : ""].filter(Boolean).join(" · ");
+    header.append(title, metadata);
+
     const assessment = document.createElement("p");
+    assessment.className = "diagnostic-report-assessment";
     assessment.textContent = report.execution_status === "partial"
-      ? "A coleta terminou parcialmente. Há etapas ou informações indisponíveis; não interprete a ausência de dados como aprovação."
+      ? "A coleta terminou parcialmente. Há etapas ou informações indisponíveis; a ausência de dados não representa aprovação."
       : report.execution_status === "cancelled"
         ? "A execução foi cancelada. Os resultados já coletados foram preservados."
         : report.execution_status === "failed"
@@ -2046,21 +2069,30 @@ function renderDiagnosticReport(report, target = null) {
               : (counts.indisponivel || 0) > 0
                 ? "Parte das informações não pôde ser avaliada."
                 : "Nenhuma falha ou alerta foi identificado nas verificações executadas. Itens informativos não equivalem a testes de saúde.";
-    const totals = document.createElement("small");
-    totals.textContent = (counts.ok || 0) + " aprovado(s) · " +
-      (counts.informativo || 0) + " informativo(s) · " +
-      (counts.atencao || 0) + " alerta(s) · " +
-      (counts.falha || 0) + " falha(s) · " +
-      (counts.indisponivel || 0) + " indisponível(is) · " +
-      issues.length + " ocorrência(s) registrada(s).";
-    const metadata = document.createElement("small");
-    const started = report.started_at ? new Date(report.started_at) : null;
-    const dateLabel = started && !Number.isNaN(started.valueOf()) ? started.toLocaleString("pt-BR") : "data indisponível";
-    const duration = report.duration_ms == null
-      ? "duração não registrada"
-      : (Number(report.duration_ms) / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " s";
-    metadata.textContent = dateLabel + " · " + duration + (report.app_version ? " · QBoa " + report.app_version : "");
-    overview.append(heading, assessment, totals, metadata);
+
+    const metrics = document.createElement("div");
+    metrics.className = "diagnostic-report-metrics";
+    [
+      ["ok", "Aprovados"],
+      ["informativo", "Informativos"],
+      ["atencao", "Alertas"],
+      ["falha", "Falhas"],
+      ["indisponivel", "Indisponíveis"]
+    ].forEach(([status, label]) => {
+      const metric = document.createElement("div");
+      metric.className = "diagnostic-report-metric";
+      metric.dataset.status = status;
+      const value = document.createElement("strong");
+      value.textContent = String(counts[status] || 0);
+      const caption = document.createElement("span");
+      caption.textContent = label;
+      metric.append(value, caption);
+      metrics.appendChild(metric);
+    });
+    const occurrenceCount = document.createElement("small");
+    occurrenceCount.className = "diagnostic-report-occurrence-count";
+    occurrenceCount.textContent = issues.length + " ocorrência(s) registrada(s).";
+    overview.append(header, assessment, metrics, occurrenceCount);
     list.appendChild(overview);
   }
 
@@ -2068,64 +2100,116 @@ function renderDiagnosticReport(report, target = null) {
     const item = document.createElement("li");
     item.className = "diagnostic-result-item";
     item.dataset.status = result.status || "unknown";
+    const header = document.createElement("div");
+    header.className = "diagnostic-result-heading";
     const heading = document.createElement("strong");
-    heading.textContent = `${diagnosticCategoryLabel(result.category)} · ${diagnosticStatusLabel(result.status)}`;
-    const evidence = document.createElement("ul");
-    evidence.className = "diagnostic-evidence-list";
-    (Array.isArray(result.evidence) ? result.evidence : []).forEach((line) => {
+    heading.textContent = diagnosticCategoryLabel(result.category);
+    const status = document.createElement("span");
+    status.className = "diagnostic-result-status";
+    status.dataset.status = result.status || "unknown";
+    status.textContent = diagnosticStatusLabel(result.status);
+    header.append(heading, status);
+    item.appendChild(header);
+
+    const evidenceLines = (Array.isArray(result.evidence) ? result.evidence : []).map((line) => String(line));
+    const preview = document.createElement("ul");
+    preview.className = "diagnostic-evidence-preview";
+    evidenceLines.slice(0, 2).forEach((line) => {
       const entry = document.createElement("li");
-      entry.textContent = String(line);
-      evidence.appendChild(entry);
+      entry.textContent = line;
+      preview.appendChild(entry);
     });
-    const source = document.createElement("small");
-    source.textContent = `Origem: ${(Array.isArray(result.source) ? result.source : []).join(", ") || "não informada"}`;
-    item.append(heading, evidence, source);
+    if (preview.children.length) item.appendChild(preview);
+
+    const sourceLines = Array.isArray(result.source) ? result.source.map(String) : [];
+    const hasMore = evidenceLines.length > 2 || sourceLines.length > 0;
+    if (hasMore) {
+      const details = makeDetails("Detalhes técnicos · " + evidenceLines.length + " evidência(s)", "diagnostic-technical-details");
+      if (evidenceLines.length > 2) {
+        const extra = document.createElement("ul");
+        extra.className = "diagnostic-evidence-list";
+        evidenceLines.slice(2).forEach((line) => {
+          const entry = document.createElement("li");
+          entry.textContent = line;
+          extra.appendChild(entry);
+        });
+        details.appendChild(extra);
+      }
+      if (sourceLines.length) {
+        const source = document.createElement("p");
+        source.className = "diagnostic-source";
+        source.textContent = "Fontes: " + sourceLines.join(", ");
+        details.appendChild(source);
+      }
+      item.appendChild(details);
+    }
     list.appendChild(item);
   });
 
-  if (!target) {
+  if (!target && checks.length) {
+    const group = document.createElement("li");
+    group.className = "diagnostic-report-section";
+    const heading = document.createElement("h3");
+    heading.textContent = "Verificações individuais";
+    const entries = document.createElement("ul");
+    entries.className = "diagnostic-check-list";
     checks.forEach((check) => {
       const item = document.createElement("li");
       item.className = "diagnostic-check-item";
       item.dataset.status = check.status || "unknown";
-      const heading = document.createElement("strong");
-      heading.textContent = `Verificação · ${check.name} · ${diagnosticStatusLabel(check.status)}`;
+      const title = document.createElement("strong");
+      title.textContent = String(check.name || "Verificação") + " · " + diagnosticStatusLabel(check.status);
       const evidence = document.createElement("p");
       evidence.textContent = check.evidence || "Sem evidência adicional.";
-      const source = document.createElement("small");
-      source.textContent = `Origem: ${check.source || "não informada"}`;
-      item.append(heading, evidence, source);
-      list.appendChild(item);
+      item.append(title, evidence);
+      if (check.source) {
+        const details = makeDetails("Origem da verificação");
+        const source = document.createElement("p");
+        source.className = "diagnostic-source";
+        source.textContent = String(check.source);
+        details.appendChild(source);
+        item.appendChild(details);
+      }
+      entries.appendChild(item);
     });
+    group.append(heading, entries);
+    list.appendChild(group);
+  }
 
-    if (issues.length) {
-      const issueHeading = document.createElement("li");
-      issueHeading.className = "diagnostic-issues-heading";
-      issueHeading.textContent = "Ocorrências registradas";
-      list.appendChild(issueHeading);
-      const severityLabels = { error: "Falha", warning: "Atenção", info: "Informação" };
-      issues.forEach((issue) => {
-        const item = document.createElement("li");
-        item.className = "diagnostic-issue-item";
-        item.dataset.severity = issue.severity || "info";
-        const heading = document.createElement("strong");
-        heading.textContent = (severityLabels[issue.severity] || "Ocorrência") +
-          " · " + String(issue.component || "diagnóstico") +
-          (issue.code ? " · " + String(issue.code) : "");
-        const message = document.createElement("p");
-        message.textContent = String(issue.message || "Sem descrição.");
-        item.append(heading, message);
-        if (issue.occurred_at) {
-          const date = new Date(issue.occurred_at);
-          if (!Number.isNaN(date.valueOf())) {
-            const timestamp = document.createElement("small");
-            timestamp.textContent = date.toLocaleString("pt-BR");
-            item.appendChild(timestamp);
-          }
-        }
-        list.appendChild(item);
-      });
-    }
+  if (!target && issues.length) {
+    const group = document.createElement("li");
+    group.className = "diagnostic-report-section diagnostic-issues-section";
+    const heading = document.createElement("h3");
+    heading.textContent = "Ocorrências registradas";
+    const entries = document.createElement("ul");
+    entries.className = "diagnostic-issues-list";
+    const severityLabels = { error: "Falha", warning: "Atenção", info: "Informação" };
+    issues.forEach((issue) => {
+      const item = document.createElement("li");
+      item.className = "diagnostic-issue-item";
+      item.dataset.severity = issue.severity || "info";
+      const title = document.createElement("strong");
+      title.textContent = (severityLabels[issue.severity] || "Ocorrência") + " · " + String(issue.component || "diagnóstico");
+      const message = document.createElement("p");
+      message.textContent = String(issue.message || "Sem descrição.");
+      item.append(title, message);
+      const metadata = [issue.code ? "Código: " + String(issue.code) : ""];
+      if (issue.occurred_at) {
+        const date = new Date(issue.occurred_at);
+        if (!Number.isNaN(date.valueOf())) metadata.push(date.toLocaleString("pt-BR"));
+      }
+      if (metadata.some(Boolean)) {
+        const details = makeDetails("Detalhes da ocorrência");
+        const meta = document.createElement("small");
+        meta.className = "diagnostic-source";
+        meta.textContent = metadata.filter(Boolean).join(" · ");
+        details.appendChild(meta);
+        item.appendChild(details);
+      }
+      entries.appendChild(item);
+    });
+    group.append(heading, entries);
+    list.appendChild(group);
   }
 
   if (!list.children.length) {
@@ -2135,7 +2219,6 @@ function renderDiagnosticReport(report, target = null) {
     list.appendChild(empty);
   }
 }
-
 
 function storageMeasurementLabel(kind) {
   const labels = {
