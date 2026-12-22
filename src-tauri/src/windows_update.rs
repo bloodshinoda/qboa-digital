@@ -44,7 +44,7 @@ foreach ($name in @('wuauserv', 'BITS', 'CryptSvc', 'UsoSvc', 'DoSvc', 'WaaSMedi
       })
     }
   } catch {
-    $errors.Add("Serviço $name: $($_.Exception.Message)")
+    $errors.Add("Serviço ${name}: $($_.Exception.Message)")
   }
 }
 $policies = [System.Collections.Generic.List[object]]::new()
@@ -66,7 +66,7 @@ foreach ($target in $policyTargets) {
         }
       }
     } catch {
-      $errors.Add("Política $name: $($_.Exception.Message)")
+      $errors.Add("Política ${name}: $($_.Exception.Message)")
     }
   }
 }
@@ -78,7 +78,7 @@ foreach ($taskPath in @('\Microsoft\Windows\WindowsUpdate\', '\Microsoft\Windows
     $taskCount += $tasks.Count
     $disabledTaskCount += @($tasks | Where-Object { -not $_.Settings.Enabled }).Count
   } catch {
-    $errors.Add("Tarefas $taskPath: $($_.Exception.Message)")
+    $errors.Add("Tarefas ${taskPath}: $($_.Exception.Message)")
   }
 }
 $rebootPending = $false
