@@ -19,6 +19,9 @@ pub(crate) enum DiagnosticCategory {
     Monitores,
     AudioPerifericos,
     Rede,
+    Seguranca,
+    WindowsUpdate,
+    Servicos,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
