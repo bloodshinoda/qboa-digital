@@ -399,8 +399,8 @@ pub fn run_official_service_status_checks() -> Vec<OfficialServiceStatus> {
             id: "whatsapp",
             name: "WhatsApp",
             endpoint: "",
-            page_url: "https://www.whatsapp.com/",
-            kind: "unsupported",
+            page_url: "https://downdetector.com.br/status/whatsapp/",
+            kind: "community",
         },
         OfficialStatusTarget {
             id: "google",
@@ -419,30 +419,30 @@ pub fn run_official_service_status_checks() -> Vec<OfficialServiceStatus> {
         OfficialStatusTarget {
             id: "aws",
             name: "AWS",
-            endpoint: "https://status.aws.amazon.com/rss/all.rss",
-            page_url: "https://health.aws.amazon.com/health/status",
-            kind: "rss",
+            endpoint: "",
+            page_url: "https://downdetector.com.br/status/amazon-web-services/",
+            kind: "community",
         },
         OfficialStatusTarget {
             id: "azure",
             name: "Microsoft Azure",
-            endpoint: "https://azurestatuscdn.azureedge.net/en-us/status/feed/",
-            page_url: "https://status.azure.com/",
-            kind: "rss",
+            endpoint: "",
+            page_url: "https://downdetector.com.br/status/microsoft-azure/",
+            kind: "community",
         },
     ];
 
     let mut workers = Vec::new();
     let mut results = Vec::new();
     for target in targets {
-        if target.id == "whatsapp" {
+        if target.kind == "community" {
             results.push(OfficialServiceStatus {
                 id: target.id.to_string(),
                 name: target.name.to_string(),
-                status: "unsupported".to_string(),
-                detail: "O WhatsApp não disponibiliza um painel público oficial de status com feed automatizável para consulta independente.".to_string(),
+                status: "community".to_string(),
+                detail: "Sem feed público confiável de disponibilidade para consulta automática. O Downdetector reúne relatos de usuários e indica possíveis problemas; não é uma confirmação oficial do provedor.".to_string(),
                 updated_at: None,
-                source_url: String::new(),
+                source_url: target.page_url.to_string(),
             });
         } else {
             workers.push(thread::spawn(move || {
