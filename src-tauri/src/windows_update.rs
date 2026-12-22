@@ -30,7 +30,7 @@ $ProgressPreference = 'SilentlyContinue'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [Console]::OutputEncoding = $utf8
 $OutputEncoding = $utf8
-$errors = [System.Collections.Generic.List[string]]::new()
+$queryErrors = [System.Collections.Generic.List[string]]::new()
 $services = [System.Collections.Generic.List[object]]::new()
 foreach ($name in @('wuauserv', 'BITS', 'CryptSvc', 'UsoSvc', 'DoSvc', 'WaaSMedicSvc', 'InstallService')) {
   try {
@@ -44,7 +44,7 @@ foreach ($name in @('wuauserv', 'BITS', 'CryptSvc', 'UsoSvc', 'DoSvc', 'WaaSMedi
       })
     }
   } catch {
-    $errors.Add("Serviço ${name}: $($_.Exception.Message)")
+    $queryErrors.Add("Serviço ${name}: $($_.Exception.Message)")
   }
 }
 $policies = [System.Collections.Generic.List[object]]::new()
@@ -66,7 +66,7 @@ foreach ($target in $policyTargets) {
         }
       }
     } catch {
-      $errors.Add("Política ${name}: $($_.Exception.Message)")
+      $queryErrors.Add("Política ${name}: $($_.Exception.Message)")
     }
   }
 }
@@ -78,7 +78,7 @@ foreach ($taskPath in @('\Microsoft\Windows\WindowsUpdate\', '\Microsoft\Windows
     $taskCount += $tasks.Count
     $disabledTaskCount += @($tasks | Where-Object { -not $_.Settings.Enabled }).Count
   } catch {
-    $errors.Add("Tarefas ${taskPath}: $($_.Exception.Message)")
+    $queryErrors.Add("Tarefas ${taskPath}: $($_.Exception.Message)")
   }
 }
 $rebootPending = $false
@@ -92,7 +92,7 @@ try {
   $rename = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue
   if ($rename -and $rename.PendingFileRenameOperations) { $rebootPending = $true }
 } catch {
-  $errors.Add("Estado de reinicialização: $($_.Exception.Message)")
+  $queryErrors.Add("Estado de reinicialização: $($_.Exception.Message)")
 }
 [pscustomobject]@{
   services = @($services)
@@ -100,7 +100,7 @@ try {
   scheduled_task_count = $taskCount
   disabled_scheduled_task_count = $disabledTaskCount
   reboot_pending = $rebootPending
-  errors = @($errors)
+  errors = @($queryErrors)
 } | ConvertTo-Json -Compress -Depth 5
 "#;
 
