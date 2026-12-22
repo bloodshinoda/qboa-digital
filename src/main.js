@@ -6356,24 +6356,40 @@ async function runCompleteDiagnostic() {
       setCompleteDiagnosticStage(4, "skipped", "Não executado por cancelamento.");
     }
 
-    const finalStatus = completeDiagnosticCancelRequested ? "cancelled" : "completed";
+    const unavailableResults = results.filter((item) => item.status === "indisponivel").length;
+    const finalStatus = completeDiagnosticCancelRequested
+      ? "cancelled"
+      : results.length === 0
+        ? "failed"
+        : unavailableResults > 0
+          ? "partial"
+          : "completed";
     await checkpoint(finalStatus);
     if (completeDiagnosticCancelRequested) {
       document.getElementById("complete-diagnostic-detail").textContent = "Diagnóstico cancelado; os resultados já coletados foram preservados.";
     } else {
-      updateCompleteDiagnosticProgress(4, 100, "Todas as etapas foram processadas.");
+      updateCompleteDiagnosticProgress(4, 100, finalStatus === "partial"
+        ? "Coleta encerrada com etapas ou dados indisponíveis."
+        : "Todas as etapas foram processadas.");
     }
     const counts = results.reduce((acc, item) => { acc[item.status] = (acc[item.status] || 0) + 1; return acc; }, {});
     const summary = document.getElementById("complete-diagnostic-summary");
     summary.hidden = false;
-    summary.textContent = (completeDiagnosticCancelRequested ? "Diagnóstico interrompido. " : "Diagnóstico finalizado. ") +
+    const executionLabel = {
+      completed: "Diagnóstico concluído.",
+      partial: "Diagnóstico parcial: há etapas ou dados indisponíveis.",
+      cancelled: "Diagnóstico cancelado.",
+      failed: "Diagnóstico falhou: nenhum resultado foi produzido."
+    }[finalStatus];
+    summary.textContent = executionLabel + " " +
       (counts.ok || 0) + " aprovado(s), " + (counts.informativo || 0) + " informativo(s), " +
       (counts.atencao || 0) + " alerta(s), " + (counts.falha || 0) + " falha(s) e " +
       (counts.indisponivel || 0) + " indisponível(is).";
     renderDiagnosticReport({ results, checks: [] });
     resultsList.hidden = false;
     progressPanel.hidden = true;
-    statusLine.textContent = "Laudo consolidado salvo localmente. Os laudos individuais de cada motor também foram preservados.";
+    statusLine.textContent = "Laudo " + (finalStatus === "completed" ? "concluído" : finalStatus === "partial" ? "parcial" : finalStatus === "cancelled" ? "cancelado" : "com falha") +
+      " salvo localmente. Os laudos individuais de cada motor também foram preservados.";
     try { await loadDiagnosticHistory(false); } catch (historyError) {
       console.warn("Não foi possível atualizar o histórico após o diagnóstico completo:", historyError);
     }
