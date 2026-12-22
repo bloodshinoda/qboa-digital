@@ -7,7 +7,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const SCHEMA_VERSION: u32 = 1;
-const MAX_REPORT_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_REPORT_BYTES: usize = 4 * 1024 * 1024;
+const MAX_RESULTS: usize = 128;
+const MAX_CHECKS: usize = 256;
+const MAX_ISSUES: usize = 2048;
+const MAX_TEXT_BYTES: usize = 16 * 1024;
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -180,9 +184,68 @@ fn safe_report_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-pub(crate) fn save(app_data_dir: &Path, report: &StoredDiagnosticReport) -> Result<(), String> {
+fn validate_report(report: &StoredDiagnosticReport) -> Result<(), String> {
     if !safe_report_id(&report.report_id) {
         return Err("Identificador de laudo inválido.".to_string());
+    }
+    if report.schema_version != SCHEMA_VERSION {
+        return Err("Versão de esquema do laudo não suportada.".into());
+    }
+    if report.app_version.trim().is_empty() || report.app_version.len() > 128 {
+        return Err("Versão do QBoa ausente ou inválida no laudo.".into());
+    }
+    if report.results.len() > MAX_RESULTS {
+        return Err("O laudo excede o limite de categorias de resultado.".into());
+    }
+    if report.checks.len() > MAX_CHECKS {
+        return Err("O laudo excede o limite de verificações.".into());
+    }
+    if report.issues.len() > MAX_ISSUES {
+        return Err("O laudo excede o limite de ocorrências registradas.".into());
+    }
+    let valid_text = |value: &str| value.len() <= MAX_TEXT_BYTES;
+    for result in &report.results {
+        if result.evidence.len() > 256 || result.source.len() > 64
+            || result.evidence.iter().chain(result.source.iter()).any(|value| !valid_text(value))
+        {
+            return Err("O laudo contém evidências ou fontes acima dos limites permitidos.".into());
+        }
+    }
+    for check in &report.checks {
+        if !valid_text(&check.name) || !valid_text(&check.evidence) || !valid_text(&check.source) {
+            return Err("O laudo contém uma verificação com texto acima do limite permitido.".into());
+        }
+    }
+    for issue in &report.issues {
+        if issue.severity.trim().is_empty() || issue.component.trim().is_empty()
+            || issue.code.trim().is_empty()
+            || !valid_text(&issue.severity) || !valid_text(&issue.component)
+            || !valid_text(&issue.code) || !valid_text(&issue.message)
+            || issue.occurred_at.as_deref().is_some_and(|value| !valid_text(value))
+        {
+            return Err("O laudo contém uma ocorrência inválida ou acima dos limites permitidos.".into());
+        }
+    }
+    for value in [
+        report.system.os_name.as_deref(),
+        report.system.os_version.as_deref(),
+        report.system.os_build.as_deref(),
+        report.system.os_edition.as_deref(),
+        report.system.architecture.as_deref(),
+    ].into_iter().flatten() {
+        if !valid_text(value) {
+            return Err("O laudo contém identificação do sistema acima do limite permitido.".into());
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn save(app_data_dir: &Path, report: &StoredDiagnosticReport) -> Result<(), String> {
+    validate_report(report)?;
+    let bytes = serde_json::to_vec_pretty(report)
+        .map_err(|e| format!("Não foi possível serializar o laudo: {e}"))?;
+    if bytes.len() > MAX_REPORT_BYTES {
+        return Err("O laudo excede o tamanho máximo permitido de 4 MiB.".into());
     }
     let dir = reports_dir(app_data_dir);
     fs::create_dir_all(&dir)
@@ -193,8 +256,6 @@ pub(crate) fn save(app_data_dir: &Path, report: &StoredDiagnosticReport) -> Resu
         report.report_id,
         NEXT_ID.fetch_add(1, Ordering::Relaxed)
     ));
-    let bytes = serde_json::to_vec_pretty(report)
-        .map_err(|e| format!("Não foi possível serializar o laudo: {e}"))?;
     let write_result = (|| -> Result<(), String> {
         let mut file = OpenOptions::new()
             .write(true)
@@ -270,7 +331,7 @@ pub(crate) fn load_all(app_data_dir: &Path) -> Result<Vec<StoredDiagnosticReport
             Ok(m) => m,
             Err(_) => continue,
         };
-        if metadata.len() > MAX_REPORT_BYTES {
+        if metadata.len() > MAX_REPORT_BYTES as u64 {
             continue;
         }
         let content = match fs::read(&path) {
@@ -281,7 +342,7 @@ pub(crate) fn load_all(app_data_dir: &Path) -> Result<Vec<StoredDiagnosticReport
             Ok(r) => r,
             Err(_) => continue,
         };
-        if !safe_report_id(&report.report_id) || report.schema_version != SCHEMA_VERSION {
+        if validate_report(&report).is_err() {
             continue;
         }
         if matches!(&report.execution_status, ExecutionStatus::Running) {
