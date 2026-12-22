@@ -54,6 +54,8 @@ pub(crate) fn update_complete_diagnostic_report(
     if issues.len() > 2048 {
         return Err("O laudo excede o limite de ocorrências registradas.".into());
     }
+    let results = normalize_diagnostic_results(results);
+    let issues = normalize_diagnostic_issues(issues);
     let requested_status = match execution_status.as_str() {
         "running" => ExecutionStatus::Running,
         "completed" => ExecutionStatus::Completed,
@@ -83,6 +85,60 @@ pub(crate) fn update_complete_diagnostic_report(
         &report,
     )?;
     Ok(report)
+}
+
+fn normalize_diagnostic_results(results: Vec<DiagnosticResult>) -> Vec<DiagnosticResult> {
+    let mut normalized: Vec<DiagnosticResult> = Vec::with_capacity(results.len());
+    for incoming in results {
+        if let Some(existing) = normalized
+            .iter_mut()
+            .find(|existing| existing.category == incoming.category)
+        {
+            if diagnostic_status_priority(incoming.status)
+                > diagnostic_status_priority(existing.status)
+            {
+                existing.status = incoming.status;
+            }
+            for evidence in incoming.evidence {
+                if !existing.evidence.contains(&evidence) {
+                    existing.evidence.push(evidence);
+                }
+            }
+            for source in incoming.source {
+                if !existing.source.contains(&source) {
+                    existing.source.push(source);
+                }
+            }
+        } else {
+            normalized.push(incoming);
+        }
+    }
+    normalized
+}
+
+fn diagnostic_status_priority(status: DiagnosticStatus) -> u8 {
+    match status {
+        DiagnosticStatus::Ok => 0,
+        DiagnosticStatus::Informativo => 1,
+        DiagnosticStatus::Indisponivel => 2,
+        DiagnosticStatus::Atencao => 3,
+        DiagnosticStatus::Falha => 4,
+    }
+}
+
+fn normalize_diagnostic_issues(issues: Vec<DiagnosticIssue>) -> Vec<DiagnosticIssue> {
+    let mut normalized: Vec<DiagnosticIssue> = Vec::with_capacity(issues.len());
+    for incoming in issues {
+        let duplicate = normalized.iter().any(|existing| {
+            existing.component == incoming.component
+                && existing.code == incoming.code
+                && existing.message == incoming.message
+        });
+        if !duplicate {
+            normalized.push(incoming);
+        }
+    }
+    normalized
 }
 
 fn resolve_execution_status(
@@ -116,6 +172,43 @@ mod tests {
             evidence: vec!["resultado de teste".into()],
             source: vec!["teste".into()],
         }
+    }
+
+    #[test]
+    fn duplicate_categories_are_composed_with_highest_severity_and_unique_evidence() {
+        let normalized = normalize_diagnostic_results(vec![
+            DiagnosticResult {
+                category: DiagnosticCategory::Sistema,
+                status: DiagnosticStatus::Informativo,
+                evidence: vec!["Windows".into(), "Build 1".into()],
+                source: vec!["CIM".into()],
+            },
+            DiagnosticResult {
+                category: DiagnosticCategory::Sistema,
+                status: DiagnosticStatus::Atencao,
+                evidence: vec!["Build 1".into(), "Aviso".into()],
+                source: vec!["CIM".into(), "Registro".into()],
+            },
+        ]);
+        assert_eq!(normalized.len(), 1);
+        assert_eq!(normalized[0].status, DiagnosticStatus::Atencao);
+        assert_eq!(normalized[0].evidence, vec!["Windows", "Build 1", "Aviso"]);
+        assert_eq!(normalized[0].source, vec!["CIM", "Registro"]);
+    }
+
+    #[test]
+    fn duplicate_issues_are_collapsed_without_hiding_distinct_messages() {
+        let issue = || DiagnosticIssue {
+            severity: "warning".into(),
+            component: "cpu".into(),
+            code: "sensor_missing".into(),
+            message: "Sensor indisponível".into(),
+            occurred_at: None,
+        };
+        let mut other = issue();
+        other.message = "Outro aviso".into();
+        let normalized = normalize_diagnostic_issues(vec![issue(), issue(), other]);
+        assert_eq!(normalized.len(), 2);
     }
 
     #[test]
