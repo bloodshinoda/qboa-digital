@@ -334,6 +334,18 @@ const Qboa = {
     return invoke("get_gpu_inventory");
   },
 
+  async getTechnicalInventorySystemSnapshot() {
+    return invoke("get_technical_inventory_system_snapshot");
+  },
+
+  async getTechnicalInventoryCpuSnapshot() {
+    return invoke("get_technical_inventory_cpu_snapshot");
+  },
+
+  async getTechnicalInventoryMemorySnapshot() {
+    return invoke("get_technical_inventory_memory_snapshot");
+  },
+
   async getTechnicalInventoryGpuSnapshot() {
     return invoke("get_technical_inventory_gpu_snapshot");
   },
@@ -1975,10 +1987,14 @@ function closeServiceProfilePreview() {
 function diagnosticCategoryLabel(category) {
   return {
     sistema: "Sistema",
+    placa_mae_firmware: "Placa-mãe e firmware",
     armazenamento: "Armazenamento",
     memoria_ram: "Memória RAM",
     placa_de_video: "Placa de vídeo",
-    processador: "Processador"
+    processador: "Processador",
+    monitores: "Monitores",
+    audio_perifericos: "Áudio e periféricos",
+    rede: "Rede"
   }[category] || category;
 }
 
@@ -5981,7 +5997,7 @@ function closeDiagnosticModal() {
 
 
 const COMPLETE_DIAGNOSTIC_STAGES = [
-  { label: "Sistema e identificação do Windows", start: 0, span: 8 },
+  { label: "Sistema e inventário técnico", start: 0, span: 8 },
   { label: "Armazenamento", start: 8, span: 20 },
   { label: "Memória RAM", start: 28, span: 18 },
   { label: "Processador", start: 46, span: 27 },
@@ -6022,10 +6038,18 @@ function addCompleteDiagnosticResult(results, category, status, evidence, source
     evidence: Array.isArray(evidence) && evidence.length ? evidence : ["Não foi possível obter evidências confiáveis."],
     source: Array.isArray(source) && source.length ? source : ["Motor de diagnóstico QBoa"]
   };
-  const index = results.findIndex((item) => item.category === category);
-  if (index >= 0) results[index] = result;
-  else results.push(result);
-  return result;
+  const existing = results.find((item) => item.category === category);
+  if (!existing) {
+    results.push(result);
+    return result;
+  }
+  const priority = { ok: 0, informativo: 1, indisponivel: 2, atencao: 3, falha: 4 };
+  if ((priority[result.status] ?? 2) > (priority[existing.status] ?? 2)) {
+    existing.status = result.status;
+  }
+  existing.evidence = [...new Set([...(existing.evidence || []), ...result.evidence])];
+  existing.source = [...new Set([...(existing.source || []), ...result.source])];
+  return existing;
 }
 
 function completeDiagnosticStatus(status, errors = 0) {
@@ -6040,6 +6064,122 @@ function completeDiagnosticNumber(value, suffix = "", digits = 1) {
   return value === null || value === undefined || !Number.isFinite(number)
     ? "indisponível"
     : number.toLocaleString("pt-BR", { maximumFractionDigits: digits }) + suffix;
+}
+
+function summarizeTechnicalInventoryValue(value, stats, sources, itemKey = "") {
+  if (Array.isArray(value)) {
+    if (["processors", "modules", "adapters", "displays", "audio_devices", "peripherals", "endpoints"].includes(itemKey)) {
+      stats.items += value.length;
+    }
+    value.forEach((item) => summarizeTechnicalInventoryValue(item, stats, sources));
+    return;
+  }
+  if (!value || typeof value !== "object") return;
+  if (typeof value.state === "string" && typeof value.confidence === "string" &&
+      typeof value.collected_at === "string" && Object.prototype.hasOwnProperty.call(value, "value")) {
+    stats.observed++;
+    stats.states[value.state] = (stats.states[value.state] || 0) + 1;
+    if (value.source?.provider) sources.add(String(value.source.provider));
+    return;
+  }
+  Object.entries(value).forEach(([key, child]) => {
+    summarizeTechnicalInventoryValue(child, stats, sources, key);
+  });
+}
+
+function technicalInventoryResult(collection, label, extraData = null) {
+  if (!collection || typeof collection.state !== "string") {
+    return {
+      status: "indisponivel",
+      evidence: [label + ": o coletor não retornou um estado válido."],
+      source: ["Inventário Técnico QBoa"]
+    };
+  }
+  const stats = { observed: 0, items: 0, states: {} };
+  const sources = new Set();
+  summarizeTechnicalInventoryValue(collection.data, stats, sources);
+  summarizeTechnicalInventoryValue(extraData, stats, sources);
+  const warnings = Array.isArray(collection.warnings) ? collection.warnings : [];
+  const issues = Array.isArray(collection.issues) ? collection.issues : [];
+  const stateLabels = {
+    available: "dados coletados",
+    not_detected: "não detectado",
+    not_applicable: "não aplicável",
+    unavailable: "indisponível",
+    error: "erro na coleta"
+  };
+  const status = collection.state === "available"
+    ? (warnings.length || issues.length ? "atencao" : "informativo")
+    : ["not_detected", "not_applicable"].includes(collection.state)
+      ? "informativo"
+      : "indisponivel";
+  const evidence = [
+    label + ": " + (stateLabels[collection.state] || "estado não reconhecido") +
+      " · " + Number(collection.duration_ms || 0).toLocaleString("pt-BR") + " ms.",
+    stats.observed.toLocaleString("pt-BR") + " campos observados · " +
+      (stats.states.available || 0).toLocaleString("pt-BR") + " disponíveis · " +
+      ((stats.states.unavailable || 0) + (stats.states.error || 0)).toLocaleString("pt-BR") +
+      " indisponíveis ou com erro."
+  ];
+  if (stats.items) evidence.push(stats.items.toLocaleString("pt-BR") + " dispositivo(s)/módulo(s) listado(s).");
+  issues.slice(0, 8).forEach((item) => {
+    if (item?.message) evidence.push("Ocorrência: " + String(item.message).slice(0, 500));
+  });
+  warnings.slice(0, 8).forEach((item) => evidence.push("Aviso: " + String(item).slice(0, 500)));
+  if (issues.length > 8 || warnings.length > 8) {
+    evidence.push("Há outras ocorrências registradas na coleta técnica.");
+  }
+  return {
+    status,
+    evidence,
+    source: sources.size ? [...sources] : ["Inventário Técnico QBoa"]
+  };
+}
+
+async function collectCompleteTechnicalInventory(results, issue) {
+  const collectors = [
+    { label: "Sistema e identidade", category: "sistema", key: "system", run: () => Qboa.getTechnicalInventorySystemSnapshot(), extra: (snapshot) => snapshot.machine },
+    { label: "Placa-mãe e firmware", category: "placa_mae_firmware", key: "firmware", run: () => Qboa.getTechnicalInventoryFirmwareSnapshot() },
+    { label: "Processador", category: "processador", key: "cpu", run: () => Qboa.getTechnicalInventoryCpuSnapshot() },
+    { label: "Memória RAM", category: "memoria_ram", key: "memory", run: () => Qboa.getTechnicalInventoryMemorySnapshot() },
+    { label: "Placa de vídeo", category: "placa_de_video", key: "gpu", run: () => Qboa.getTechnicalInventoryGpuSnapshot() },
+    { label: "Monitores", category: "monitores", key: "displays", run: () => Qboa.getTechnicalInventoryDisplaySnapshot() },
+    { label: "Áudio e periféricos", category: "audio_perifericos", key: "audio_peripherals", run: () => Qboa.getTechnicalInventoryAudioSnapshot() },
+    { label: "Aprimoramentos de áudio", category: "audio_perifericos", key: "audio_enhancements", run: () => Qboa.getTechnicalInventoryAudioEnhancementsSnapshot() },
+    { label: "Rede", category: "rede", key: "network", run: () => Qboa.getTechnicalInventoryNetworkSnapshot() }
+  ];
+  let unavailable = 0;
+  for (let index = 0; index < collectors.length; index++) {
+    const collector = collectors[index];
+    updateCompleteDiagnosticProgress(0, 8 + (index / collectors.length) * 84,
+      "Inventário técnico · " + collector.label + " (" + (index + 1) + "/" + collectors.length + ").");
+    try {
+      const snapshot = await collector.run();
+      const collection = snapshot?.[collector.key];
+      const result = technicalInventoryResult(
+        collection,
+        collector.label,
+        collector.extra ? collector.extra(snapshot) : null
+      );
+      addCompleteDiagnosticResult(results, collector.category, result.status, result.evidence, result.source);
+      if (result.status === "indisponivel") {
+        unavailable++;
+        issue("warning", collector.category, "technical_inventory_unavailable",
+          collector.label + ": coleta indisponível ou não reconhecida.");
+      } else if (result.status === "atencao") {
+        issue("warning", collector.category, "technical_inventory_warning",
+          collector.label + ": a coleta registrou avisos ou ocorrências.");
+      }
+    } catch (error) {
+      unavailable++;
+      addCompleteDiagnosticResult(results, collector.category, "indisponivel",
+        [collector.label + ": falha ao consultar o Inventário Técnico — " + String(error).slice(0, 700)],
+        ["Inventário Técnico QBoa"]);
+      issue("warning", collector.category, "technical_inventory_failed",
+        collector.label + ": " + String(error).slice(0, 700));
+    }
+  }
+  return { unavailable, total: collectors.length };
 }
 
 async function waitForCompleteDiagnosticSession(kind, initial, getSession, progressIndex) {
@@ -6154,8 +6294,15 @@ async function runCompleteDiagnostic() {
     system = base.system || null;
     results.push(...(base.results || []));
     await checkpoint("running");
-    setCompleteDiagnosticStage(0, "completed", "Identificação do Windows registrada.");
-    updateCompleteDiagnosticProgress(0, 100, "Sistema identificado e laudo iniciado.");
+    updateCompleteDiagnosticProgress(0, 5, "Identificação do Windows registrada.");
+
+    // Inventário técnico consolidado: reutiliza os coletores nativos já existentes.
+    const technicalInventory = await collectCompleteTechnicalInventory(results, issue);
+    setCompleteDiagnosticStage(0, technicalInventory.unavailable ? "warning" : "completed",
+      "Inventário técnico: " + (technicalInventory.total - technicalInventory.unavailable) +
+      "/" + technicalInventory.total + " coletores disponíveis.");
+    updateCompleteDiagnosticProgress(0, 100, "Identificação e inventário técnico processados.");
+    await checkpoint("running");
 
     // Armazenamento: todas as unidades locais elegíveis, sem exibir recomendações.
     updateCompleteDiagnosticProgress(1, 0, "Localizando unidades de armazenamento.");
