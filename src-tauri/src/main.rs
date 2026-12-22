@@ -3817,6 +3817,13 @@ async fn manage_windows_service(
 }
 
 #[tauri::command]
+async fn get_windows_update_diagnostic_snapshot() -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(windows_update::diagnostic_snapshot)
+        .await
+        .map_err(|error| format!("Falha ao aguardar o diagnóstico do Windows Update: {error}"))?
+}
+
+#[tauri::command]
 async fn repair_windows_update(app: AppHandle) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || windows_update::repair(app))
         .await
@@ -4288,6 +4295,7 @@ fn main() {
             run_storage_integrity_check,
             list_windows_services,
             manage_windows_service,
+            get_windows_update_diagnostic_snapshot,
             repair_windows_update,
             cancel_windows_update_repair,
             get_service_profile_state,
