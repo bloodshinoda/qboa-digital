@@ -85,7 +85,6 @@ pub(crate) fn update_complete_diagnostic_report(
     Ok(report)
 }
 
-
 fn resolve_execution_status(
     requested: ExecutionStatus,
     results: &[DiagnosticResult],
@@ -124,7 +123,10 @@ mod tests {
         assert!(matches!(
             resolve_execution_status(
                 ExecutionStatus::Completed,
-                &[result(DiagnosticStatus::Informativo), result(DiagnosticStatus::Indisponivel)]
+                &[
+                    result(DiagnosticStatus::Informativo),
+                    result(DiagnosticStatus::Indisponivel)
+                ]
             ),
             ExecutionStatus::Partial
         ));
@@ -143,7 +145,10 @@ mod tests {
         assert!(matches!(
             resolve_execution_status(
                 ExecutionStatus::Completed,
-                &[result(DiagnosticStatus::Informativo), result(DiagnosticStatus::Falha)]
+                &[
+                    result(DiagnosticStatus::Informativo),
+                    result(DiagnosticStatus::Falha)
+                ]
             ),
             ExecutionStatus::Completed
         ));
@@ -152,7 +157,10 @@ mod tests {
     #[test]
     fn cancellation_is_not_reclassified() {
         assert!(matches!(
-            resolve_execution_status(ExecutionStatus::Cancelled, &[result(DiagnosticStatus::Indisponivel)]),
+            resolve_execution_status(
+                ExecutionStatus::Cancelled,
+                &[result(DiagnosticStatus::Indisponivel)]
+            ),
             ExecutionStatus::Cancelled
         ));
     }
