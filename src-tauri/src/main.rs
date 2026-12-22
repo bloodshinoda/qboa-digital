@@ -3741,7 +3741,6 @@ async fn run_network_diagnostics() -> Result<NetworkDiagnosticsSnapshot, String>
     .map_err(|error| format!("Falha ao aguardar o diagnóstico de rede: {error}"))?
 }
 
-
 #[derive(Clone, Serialize)]
 struct TechnicalInventoryStorageSnapshot {
     storage: technical_inventory::CategoryCollection<technical_inventory::StorageCategory>,
