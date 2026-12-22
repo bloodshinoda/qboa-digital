@@ -399,4 +399,33 @@ mod tests {
     fn app_data_path_is_not_a_fixed_user_path() {
         assert!(reports_dir(Path::new("app-data")).ends_with("diagnostics/reports"));
     }
+
+    #[test]
+    fn report_validation_rejects_oversized_evidence() {
+        use crate::diagnostics::{DiagnosticCategory, DiagnosticStatus};
+
+        let mut report = StoredDiagnosticReport::new(DiagnosticMode::Complete);
+        report.results.push(DiagnosticResult {
+            category: DiagnosticCategory::Sistema,
+            status: DiagnosticStatus::Informativo,
+            evidence: vec!["x".repeat(MAX_TEXT_BYTES + 1)],
+            source: vec!["teste".into()],
+        });
+        assert!(validate_report(&report).is_err());
+    }
+
+    #[test]
+    fn report_validation_rejects_excessive_issue_count() {
+        let mut report = StoredDiagnosticReport::new(DiagnosticMode::Complete);
+        report.issues = (0..=MAX_ISSUES)
+            .map(|_| DiagnosticIssue {
+                severity: "warning".into(),
+                component: "test".into(),
+                code: "test".into(),
+                message: "test".into(),
+                occurred_at: None,
+            })
+            .collect();
+        assert!(validate_report(&report).is_err());
+    }
 }
