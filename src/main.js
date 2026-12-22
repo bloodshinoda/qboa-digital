@@ -2018,29 +2018,121 @@ function diagnosticStatusLabel(status) {
 function renderDiagnosticReport(report, target = null) {
   const list = document.getElementById("diagnostic-results");
   list.replaceChildren();
-  report.results.filter((result) => !target || result.category === target).forEach((result) => {
+  const results = Array.isArray(report?.results) ? report.results : [];
+  const checks = Array.isArray(report?.checks) ? report.checks : [];
+  const issues = Array.isArray(report?.issues) ? report.issues : [];
+
+  if (!target && report?.execution_status) {
+    const counts = results.reduce((acc, result) => {
+      acc[result.status] = (acc[result.status] || 0) + 1;
+      return acc;
+    }, {});
+    const overview = document.createElement("li");
+    overview.className = "diagnostic-report-overview";
+    const heading = document.createElement("strong");
+    heading.textContent = (report.mode === "complete" ? "Diagnóstico completo" : "Diagnóstico rápido") +
+      " · " + diagnosticExecutionLabel(report.execution_status);
+    const assessment = document.createElement("p");
+    assessment.textContent = report.execution_status === "partial"
+      ? "A coleta terminou parcialmente. Há etapas ou informações indisponíveis; não interprete a ausência de dados como aprovação."
+      : report.execution_status === "cancelled"
+        ? "A execução foi cancelada. Os resultados já coletados foram preservados."
+        : report.execution_status === "failed"
+          ? "A execução falhou. Os resultados disponíveis podem não representar uma avaliação completa."
+          : (counts.falha || 0) > 0
+            ? "Foram encontradas falhas nas verificações executadas."
+            : (counts.atencao || 0) > 0
+              ? "Há condições que merecem atenção nas verificações executadas."
+              : (counts.indisponivel || 0) > 0
+                ? "Parte das informações não pôde ser avaliada."
+                : "Nenhuma falha ou alerta foi identificado nas verificações executadas. Itens informativos não equivalem a testes de saúde.";
+    const totals = document.createElement("small");
+    totals.textContent = (counts.ok || 0) + " aprovado(s) · " +
+      (counts.informativo || 0) + " informativo(s) · " +
+      (counts.atencao || 0) + " alerta(s) · " +
+      (counts.falha || 0) + " falha(s) · " +
+      (counts.indisponivel || 0) + " indisponível(is) · " +
+      issues.length + " ocorrência(s) registrada(s).";
+    const metadata = document.createElement("small");
+    const started = report.started_at ? new Date(report.started_at) : null;
+    const dateLabel = started && !Number.isNaN(started.valueOf()) ? started.toLocaleString("pt-BR") : "data indisponível";
+    const duration = report.duration_ms == null
+      ? "duração não registrada"
+      : (Number(report.duration_ms) / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " s";
+    metadata.textContent = dateLabel + " · " + duration + (report.app_version ? " · QBoa " + report.app_version : "");
+    overview.append(heading, assessment, totals, metadata);
+    list.appendChild(overview);
+  }
+
+  results.filter((result) => !target || result.category === target).forEach((result) => {
     const item = document.createElement("li");
+    item.className = "diagnostic-result-item";
+    item.dataset.status = result.status || "unknown";
     const heading = document.createElement("strong");
     heading.textContent = `${diagnosticCategoryLabel(result.category)} · ${diagnosticStatusLabel(result.status)}`;
-    const evidence = document.createElement("p");
-    evidence.textContent = result.evidence.join(" · ");
+    const evidence = document.createElement("ul");
+    evidence.className = "diagnostic-evidence-list";
+    (Array.isArray(result.evidence) ? result.evidence : []).forEach((line) => {
+      const entry = document.createElement("li");
+      entry.textContent = String(line);
+      evidence.appendChild(entry);
+    });
     const source = document.createElement("small");
-    source.textContent = `Origem: ${result.source.join(", ")}`;
+    source.textContent = `Origem: ${(Array.isArray(result.source) ? result.source : []).join(", ") || "não informada"}`;
     item.append(heading, evidence, source);
     list.appendChild(item);
   });
+
   if (!target) {
-    (report.checks || []).forEach((check) => {
+    checks.forEach((check) => {
       const item = document.createElement("li");
+      item.className = "diagnostic-check-item";
+      item.dataset.status = check.status || "unknown";
       const heading = document.createElement("strong");
       heading.textContent = `Verificação · ${check.name} · ${diagnosticStatusLabel(check.status)}`;
       const evidence = document.createElement("p");
-      evidence.textContent = check.evidence;
+      evidence.textContent = check.evidence || "Sem evidência adicional.";
       const source = document.createElement("small");
-      source.textContent = `Origem: ${check.source}`;
+      source.textContent = `Origem: ${check.source || "não informada"}`;
       item.append(heading, evidence, source);
       list.appendChild(item);
     });
+
+    if (issues.length) {
+      const issueHeading = document.createElement("li");
+      issueHeading.className = "diagnostic-issues-heading";
+      issueHeading.textContent = "Ocorrências registradas";
+      list.appendChild(issueHeading);
+      const severityLabels = { error: "Falha", warning: "Atenção", info: "Informação" };
+      issues.forEach((issue) => {
+        const item = document.createElement("li");
+        item.className = "diagnostic-issue-item";
+        item.dataset.severity = issue.severity || "info";
+        const heading = document.createElement("strong");
+        heading.textContent = (severityLabels[issue.severity] || "Ocorrência") +
+          " · " + String(issue.component || "diagnóstico") +
+          (issue.code ? " · " + String(issue.code) : "");
+        const message = document.createElement("p");
+        message.textContent = String(issue.message || "Sem descrição.");
+        item.append(heading, message);
+        if (issue.occurred_at) {
+          const date = new Date(issue.occurred_at);
+          if (!Number.isNaN(date.valueOf())) {
+            const timestamp = document.createElement("small");
+            timestamp.textContent = date.toLocaleString("pt-BR");
+            item.appendChild(timestamp);
+          }
+        }
+        list.appendChild(item);
+      });
+    }
+  }
+
+  if (!list.children.length) {
+    const empty = document.createElement("li");
+    empty.className = "diagnostic-empty-result";
+    empty.textContent = "Nenhum resultado disponível para exibição.";
+    list.appendChild(empty);
   }
 }
 
@@ -6463,7 +6555,7 @@ async function runCompleteDiagnostic() {
   };
   const checkpoint = async (executionStatus = "running") => {
     if (!reportId) return;
-    await Qboa.updateCompleteDiagnosticReport(
+    return await Qboa.updateCompleteDiagnosticReport(
       reportId, results, issues, system, executionStatus,
       executionStatus === "running" ? null : Date.now() - startedAt
     );
@@ -6705,7 +6797,7 @@ async function runCompleteDiagnostic() {
         : unavailableResults > 0
           ? "partial"
           : "completed";
-    await checkpoint(finalStatus);
+    const storedReport = await checkpoint(finalStatus);
     if (completeDiagnosticCancelRequested) {
       document.getElementById("complete-diagnostic-detail").textContent = "Diagnóstico cancelado; os resultados já coletados foram preservados.";
     } else {
@@ -6726,7 +6818,15 @@ async function runCompleteDiagnostic() {
       (counts.ok || 0) + " aprovado(s), " + (counts.informativo || 0) + " informativo(s), " +
       (counts.atencao || 0) + " alerta(s), " + (counts.falha || 0) + " falha(s) e " +
       (counts.indisponivel || 0) + " indisponível(is).";
-    renderDiagnosticReport({ results, checks: [] });
+    renderDiagnosticReport(storedReport || {
+      mode: "complete",
+      execution_status: finalStatus,
+      started_at: new Date(startedAt).toISOString(),
+      duration_ms: Date.now() - startedAt,
+      results,
+      checks: [],
+      issues
+    });
     resultsList.hidden = false;
     progressPanel.hidden = true;
     statusLine.textContent = "Laudo " + (finalStatus === "completed" ? "concluído" : finalStatus === "partial" ? "parcial" : finalStatus === "cancelled" ? "cancelado" : "com falha") +
