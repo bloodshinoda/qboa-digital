@@ -6063,8 +6063,10 @@ function addCompleteDiagnosticResult(results, category, status, evidence, source
 
 function completeDiagnosticStatus(status, errors = 0) {
   if (status === "passed" || status === "completed") return errors > 0 ? "falha" : "ok";
-  if (status === "errors_detected" || status === "failed" || status === "device_error") return "falha";
-  if (status === "thermal_limit_reached" || status === "inconclusive" || status === "partial") return "atencao";
+  if (status === "errors_detected") return "falha";
+  if (status === "device_error" || status === "thermal_limit_reached" ||
+      status === "inconclusive" || status === "partial" || status === "sensor_lost") return "atencao";
+  // Falha de execução, cancelamento ou perda de dados não comprovam defeito no componente.
   return "indisponivel";
 }
 
@@ -6504,6 +6506,7 @@ async function runCompleteDiagnostic() {
     const storageEvidence = [];
     let storageCompleted = 0;
     let storagePartial = 0;
+    let storageReportsReceived = 0;
     let storageSmartAlerts = false;
     if (!disks.length) {
       storageEvidence.push("Nenhuma unidade elegível foi identificada para o teste.");
@@ -6514,6 +6517,7 @@ async function runCompleteDiagnostic() {
       updateCompleteDiagnosticProgress(1, index * 100 / Math.max(1, disks.length), "Testando unidade " + disk.id + " (" + (index + 1) + "/" + disks.length + ").");
       try {
         const report = await Qboa.runStorageDiagnostic(disk.id);
+        storageReportsReceived++;
         const name = report.disk_name || report.volume || disk.id;
         storageEvidence.push(name + ": " + (report.execution_status || "resultado recebido"));
         const measurementNames = {
@@ -6573,18 +6577,21 @@ async function runCompleteDiagnostic() {
       updateCompleteDiagnosticProgress(1, (index + 1) * 100 / Math.max(1, disks.length),
         "Unidade " + (index + 1) + " de " + disks.length + " processada.");
     }
-    const storageStatus = !disks.length || (!storageCompleted && !storagePartial)
+    const storageStatus = !disks.length || storageReportsReceived === 0
       ? "indisponivel"
-      : !storageCompleted && storagePartial ? "falha"
       : storagePartial || storageSmartAlerts ? "atencao" : "informativo";
     if (completeDiagnosticCancelRequested && storageCompleted + storagePartial < disks.length) {
       storageEvidence.push("As unidades restantes não foram testadas porque o cancelamento foi solicitado.");
       issue("warning", "storage", "storage_test_cancelled", "O diagnóstico foi cancelado durante a etapa de armazenamento.");
     }
+    storageEvidence.unshift(storageReportsReceived + " laudo(s) individual(is) recebido(s) de " +
+      disks.length + " unidade(s) elegível(is).");
     addCompleteDiagnosticResult(results, "armazenamento", storageStatus, storageEvidence,
       ["Motor de diagnóstico de armazenamento QBoa", "Laudo individual com medições e dados SMART quando disponíveis"]);
-    setCompleteDiagnosticStage(1, completeDiagnosticCancelRequested || !disks.length || storagePartial || storageSmartAlerts ? "warning" : "completed",
-      storageCompleted + " concluída(s), " + storagePartial + " parcial(is)/falha(s), " + disks.length + " unidade(s).");
+    setCompleteDiagnosticStage(1, completeDiagnosticCancelRequested || !disks.length ||
+      storageReportsReceived === 0 || storagePartial || storageSmartAlerts ? "warning" : "completed",
+      storageCompleted + " concluída(s), " + storagePartial + " parcial(is)/falha(s), " +
+      storageReportsReceived + " laudo(s) recebido(s), " + disks.length + " unidade(s).");
     await checkpoint("running");
 
     // RAM: perfil padrão de 3 GiB, com cobertura descrita no próprio laudo.
