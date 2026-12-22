@@ -415,6 +415,10 @@ const Qboa = {
     return invoke("cancel_memory_test", { sessionId });
   },
 
+  async getWindowsUpdateDiagnosticSnapshot() {
+    return invoke("get_windows_update_diagnostic_snapshot");
+  },
+
   async repairWindowsUpdate() {
     return invoke("repair_windows_update");
   },
@@ -6269,9 +6273,6 @@ async function collectCompleteOperationalChecks(results, issue) {
       unavailable++;
       addCompleteDiagnosticResult(results, "servicos", "indisponivel",
         ["A enumeração de serviços não retornou registros."], ["Gerenciador de Serviços do Windows"]);
-      addCompleteDiagnosticResult(results, "windows_update", "indisponivel",
-        ["Não foi possível verificar passivamente os serviços relacionados ao Windows Update."],
-        ["Gerenciador de Serviços do Windows"]);
     } else {
       const running = services.filter((service) => String(service.status || "").toLowerCase() === "running").length;
       const stopped = services.filter((service) => String(service.status || "").toLowerCase() === "stopped").length;
@@ -6281,36 +6282,67 @@ async function collectCompleteOperationalChecks(results, issue) {
           stopped + " parados · " + unknown + " em estado diferente ou desconhecido.",
         "A enumeração é informativa; serviços parados não são classificados automaticamente como defeito."
       ], ["Service Control Manager · inventário de serviços"]);
-      const updateNames = new Set(["wuauserv", "bits", "usosvc", "waasmedicsvc", "dosvc"]);
-      const updateServices = services.filter((service) => updateNames.has(String(service.name || "").toLowerCase()));
-      if (!updateServices.length) {
-        unavailable++;
-        addCompleteDiagnosticResult(results, "windows_update", "indisponivel",
-          ["Nenhum dos serviços relacionados ao Windows Update foi enumerado."],
-          ["Service Control Manager"]);
-      } else {
-        const evidence = [
-          updateServices.length + " serviço(s) relacionado(s) ao Windows Update identificado(s).",
-          "Consulta passiva: não executa reparos nem confirma a existência de atualizações pendentes."
-        ];
-        updateServices.forEach((service) => evidence.push(
-          String(service.display_name || service.name) + ": " +
-          String(service.status || "estado desconhecido") + " · inicialização " +
-          String(service.start_type || "desconhecida") + "."
-        ));
-        addCompleteDiagnosticResult(results, "windows_update", "informativo",
-          evidence, ["Service Control Manager · serviços do Windows Update"]);
-      }
     }
   } catch (error) {
     unavailable++;
     addCompleteDiagnosticResult(results, "servicos", "indisponivel",
       ["Não foi possível enumerar os serviços do Windows: " + String(error).slice(0, 700)],
       ["Service Control Manager"]);
-    addCompleteDiagnosticResult(results, "windows_update", "indisponivel",
-      ["Não foi possível verificar os serviços relacionados ao Windows Update."],
-      ["Service Control Manager"]);
     issue("warning", "servicos", "service_inventory_unavailable", String(error).slice(0, 700));
+  }
+
+  try {
+    const snapshot = await Qboa.getWindowsUpdateDiagnosticSnapshot();
+    const services = Array.isArray(snapshot?.services) ? snapshot.services : [];
+    const policies = Array.isArray(snapshot?.policies) ? snapshot.policies : [];
+    const errors = Array.isArray(snapshot?.errors) ? snapshot.errors : [];
+    if (!services.length) {
+      unavailable++;
+      addCompleteDiagnosticResult(results, "windows_update", "indisponivel",
+        ["A consulta passiva não retornou os serviços relacionados ao Windows Update."],
+        ["Windows Update · consulta somente leitura"]);
+    } else {
+      const requiredNames = ["wuauserv", "bits", "cryptsvc"];
+      const byName = new Map(services.map((service) => [String(service.name || "").toLowerCase(), service]));
+      const missing = requiredNames.filter((name) => !byName.has(name));
+      const disabled = requiredNames.filter((name) =>
+        String(byName.get(name)?.start_mode || "").toLowerCase() === "disabled");
+      const blockingPolicies = policies.filter((policy) => {
+        const name = String(policy.name || "").toLowerCase();
+        return ["disablewindowsupdateaccess", "setdisableuxwuaccess", "noautoupdate"].includes(name) &&
+          (policy.value === 1 || policy.value === true || String(policy.value) === "1");
+      });
+      const attention = missing.length > 0 || disabled.length > 0 ||
+        blockingPolicies.length > 0 || errors.length > 0;
+      const evidence = [
+        services.length + " serviço(s) relacionado(s) enumerado(s) · " +
+          Number(snapshot.scheduled_task_count || 0) + " tarefa(s) agendada(s) · " +
+          Number(snapshot.disabled_scheduled_task_count || 0) + " desabilitada(s).",
+        "Reinicialização pendente: " + (snapshot.reboot_pending === true ? "detectada" : "não sinalizada") + ".",
+        "Consulta somente leitura; nenhum serviço, política ou tarefa foi alterado."
+      ];
+      services.forEach((service) => evidence.push(
+        String(service.display_name || service.name) + ": " +
+        String(service.state || "estado desconhecido") + " · inicialização " +
+        String(service.start_mode || "desconhecida") + "."
+      ));
+      if (missing.length) evidence.push("Serviços essenciais não enumerados: " + missing.join(", ") + ".");
+      if (disabled.length) evidence.push("Serviços essenciais configurados como desabilitados: " + disabled.join(", ") + ".");
+      blockingPolicies.forEach((policy) => evidence.push(
+        "Política local presente: " + policy.name + " = " + String(policy.value) + "."
+      ));
+      errors.slice(0, 6).forEach((message) => evidence.push("Ressalva na consulta: " + String(message).slice(0, 400)));
+      addCompleteDiagnosticResult(results, "windows_update", attention ? "atencao" : "informativo",
+        evidence, ["Windows Update · serviços, políticas e tarefas agendadas"]);
+      if (attention) issue("warning", "windows_update", "windows_update_attention",
+        "A consulta passiva do Windows Update encontrou serviços essenciais ausentes/desabilitados, políticas locais ou ressalvas.");
+    }
+  } catch (error) {
+    unavailable++;
+    addCompleteDiagnosticResult(results, "windows_update", "indisponivel",
+      ["Não foi possível consultar o estado do Windows Update: " + String(error).slice(0, 700)],
+      ["Windows Update · consulta somente leitura"]);
+    issue("warning", "windows_update", "windows_update_diagnostics_unavailable", String(error).slice(0, 700));
   }
 
   return { unavailable };
